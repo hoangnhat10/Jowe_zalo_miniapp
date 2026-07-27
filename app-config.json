@@ -1,15 +1,22 @@
 {
   "app": {
+    "id": "3092736545780267059",
     "title": "JOWE Bespoke",
     "headerColor": "#15120e",
     "textColor": "white",
     "statusBarColor": "#15120e",
     "leftButton": "none"
   },
-  "listCSS": [],
+  "listCSS": [
+    "/assets/index-CuSBGogQ.css"
+  ],
   "listSyncJS": [],
-  "listAsyncJS": [],
-  "pages": ["/"],
+  "listAsyncJS": [
+    "/assets/index-C4H_8cOp.js"
+  ],
+  "pages": [
+    "/"
+  ],
   "template": {
     "name": "zaui",
     "version": "1.0.0"

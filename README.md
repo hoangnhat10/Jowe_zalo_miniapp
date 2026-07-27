@@ -16,6 +16,8 @@ Backend: `http://localhost:3001/api/health`
 
 ## Deploy Render
 
+Backend serve frontend đã build từ thư mục `www`.
+
 Build command:
 
 ```bash

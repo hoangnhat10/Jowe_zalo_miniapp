@@ -7,7 +7,7 @@ import { fileURLToPath } from "url";
 const app = express();
 const port = process.env.PORT || process.env.API_PORT || 3001;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const distPath = path.resolve(__dirname, "..", "dist");
+const distPath = path.resolve(__dirname, "..", "www");
 
 const bank = {
   bin: process.env.BANK_BIN || "970436",
