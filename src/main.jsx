@@ -4,7 +4,7 @@ import { BadgePercent, Home, MapPin, Minus, Phone, Plus, ReceiptText, Search, Sh
 import "./styles.css";
 
 const PRODUCT_API = "https://jowebespoke.com/wp-json/wc/store/v1/products?per_page=24";
-const API_BASE = import.meta.env.DEV ? "http://localhost:3001/api" : "/api";
+const API_BASE = import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? "http://localhost:3001/api" : "https://jowe-zalo-miniapp.onrender.com/api");
 const STORE_PHONE = "0944234186";
 
 const categories = [
@@ -99,7 +99,7 @@ function App() {
       const data = await res.json();
       if (data.success) setVouchers(data.vouchers);
     } catch {
-      setMessage("Chưa kết nối được backend voucher. Hãy chạy npm run dev:api.");
+      setMessage("Chưa kết nối được máy chủ JOWE. Vui lòng thử lại sau.");
     }
   }
 
@@ -264,7 +264,7 @@ function CartScreen({ cart, vouchers, voucherCode, setVoucherCode, updateQty, su
     <section className="section page-section">
       <div className="section-heading"><span>Giỏ hàng</span><h2>Sản phẩm đã chọn</h2></div>
       {!cart.length ? <p className="empty-cart">Chưa có sản phẩm. Hãy thêm sản phẩm bạn muốn JOWE tư vấn.</p> : <div className="cart-list">{cart.map((item) => <div className="cart-item" key={item.id}><img src={item.images?.[0]?.src || categories[0].image} alt={item.name} /><div><strong>{item.name}</strong><span>{money(priceNumber(item))}</span></div><div className="qty-control"><button onClick={() => updateQty(item.id, -1)}><Minus size={14} /></button><b>{item.qty}</b><button onClick={() => updateQty(item.id, 1)}><Plus size={14} /></button></div></div>)}</div>}
-      <div className="checkout-card"><label>Mã voucher</label><select value={voucherCode} onChange={(event) => setVoucherCode(event.target.value)}><option value="">Không dùng voucher</option>{vouchers.map((voucher) => <option value={voucher.code} key={voucher.code}>{voucher.code} - {voucher.title}</option>)}</select><Summary subtotal={subtotal} shippingFee={shippingFee} discount={discount} total={total} /><button className="primary-btn full" onClick={checkout}>Thanh toán</button><p>Thanh toán qua chuyển khoản ngân hàng/VietQR. Backend giữ quyền tính tổng tiền và đơn sẽ ở trạng thái chờ đối soát.</p></div>
+      <div className="checkout-card"><label>Mã voucher</label><select value={voucherCode} onChange={(event) => setVoucherCode(event.target.value)}><option value="">Không dùng voucher</option>{vouchers.map((voucher) => <option value={voucher.code} key={voucher.code}>{voucher.code} - {voucher.title}</option>)}</select><Summary subtotal={subtotal} shippingFee={shippingFee} discount={discount} total={total} /><button className="primary-btn full" onClick={checkout}>Thanh toán</button><p>Thanh toán qua chuyển khoản ngân hàng. Nếu Zalo không mở được cổng ngân hàng, Mini App sẽ hiển thị VietQR để bạn chuyển khoản đúng nội dung.</p></div>
     </section>
   );
 }
@@ -284,7 +284,7 @@ function OrdersScreen({ orders, loadOrders, payment }) {
 }
 
 function PaymentCard({ payment }) {
-  return <div className="payment-card"><div className="section-heading"><span>Thanh toán</span><h2>Quét QR chuyển khoản</h2></div><img src={payment.vietQrUrl} alt="VietQR thanh toán" /><div className="bank-info"><span>Ngân hàng: {payment.bank.bin}</span><span>Số tài khoản: {payment.bank.accountNumber}</span><span>Chủ tài khoản: {payment.bank.accountName}</span><span>Nội dung: {payment.transferContent}</span><b>Số tiền: {money(payment.amount)}</b></div><p>{payment.message}</p></div>;
+  return <div className="payment-card"><div className="section-heading"><span>Thanh toán</span><h2>Quét QR chuyển khoản</h2></div><img src={payment.vietQrUrl} alt="VietQR thanh toán" /><div className="bank-info"><span>Ngân hàng: {payment.bank.bin}</span><span>Số tài khoản: {payment.bank.accountNumber}</span><span>Chủ tài khoản: {payment.bank.accountName}</span><span>Nội dung: {payment.transferContent}</span><b>Số tiền: {money(payment.amount)}</b></div><a className="primary-btn full" href={payment.vietQrUrl} target="_blank" rel="noreferrer">Mở QR chuyển khoản</a><p>{payment.message}</p></div>;
 }
 
 function VoucherScreen({ vouchers, voucherCode, setVoucherCode, setTab }) {
