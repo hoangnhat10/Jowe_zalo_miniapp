@@ -304,4 +304,12 @@ function ProductModal({ product, addToCart, close }) {
   return <div className="modal" role="dialog" aria-modal="true"><div className="modal-card"><button className="close-btn" onClick={close}><X size={20} /></button><img src={product.images?.[0]?.src || categories[0].image} alt={product.name} /><h2>{product.name}</h2><p>{stripHtml(product.description || product.short_description) || "Liên hệ JOWE để được tư vấn cá nhân hóa chất liệu, màu sắc và kích thước."}</p><div className="modal-actions"><button className="primary-btn" onClick={() => addToCart(product)}>Thêm vào giỏ</button><a className="secondary-btn dark" href={product.permalink} target="_blank" rel="noreferrer">Xem website</a></div></div></div>;
 }
 
-createRoot(document.getElementById("root")).render(<App />);
+let root = document.getElementById("root");
+
+if (!root) {
+  root = document.createElement("div");
+  root.id = "root";
+  document.body.appendChild(root);
+}
+
+createRoot(root).render(<App />);
