@@ -723,9 +723,9 @@ h1 {
   z-index: 12;
   width: min(100%, 520px);
   transform: translateX(-50%);
-  padding: 10px 12px 12px;
-  background: rgba(251, 246, 239, 0.66);
-  border-top: 1px solid var(--glass-border);
+  padding: 8px 8px 10px;
+  background: rgba(251, 246, 239, 0.5);
+  border-top: 0;
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
 }
@@ -750,29 +750,29 @@ h1 {
 .bottom-nav {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 5px;
-  padding: 7px;
-  border: 1px solid var(--glass-border);
-  border-radius: 24px;
-  background: rgba(255, 250, 243, 0.58);
-  box-shadow: 0 14px 34px rgba(37, 26, 16, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.68);
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
 }
 
 .nav-item {
   min-width: 0;
-  min-height: 56px;
+  min-height: 62px;
   position: relative;
   display: grid;
   place-items: center;
   gap: 2px;
   border: 0;
-  border-radius: 18px;
+  border-radius: 20px;
   color: #806850;
   background: transparent;
   cursor: pointer;
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 800;
 }
 
@@ -921,6 +921,6 @@ h1 {
   }
 
   .nav-item span {
-    font-size: 9px;
+    font-size: 10.5px;
   }
 }

@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import crypto from "crypto";
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -18,6 +19,9 @@ const bank = {
 const zalo = {
   appId: process.env.ZALO_APP_ID || "",
   environment: process.env.ZALO_MINIAPP_ENV || "testing",
+  checkoutEnabled: process.env.ZALO_CHECKOUT_ENABLED === "true",
+  checkoutPrivateKey: process.env.ZALO_CHECKOUT_PRIVATE_KEY || "",
+  checkoutMethod: process.env.ZALO_CHECKOUT_METHOD || (process.env.ZALO_MINIAPP_ENV === "production" ? "BANK" : "BANK_SANDBOX"),
 };
 
 const vouchers = [
@@ -61,6 +65,33 @@ function createVietQrUrl(order) {
   const content = encodeURIComponent(`JOWE ${order.id}`);
   const accountName = encodeURIComponent(bank.accountName);
   return `https://img.vietqr.io/image/${bank.bin}-${bank.accountNumber}-compact2.png?amount=${amount}&addInfo=${content}&accountName=${accountName}`;
+}
+
+function createMac(params) {
+  const dataMac = Object.keys(params)
+    .sort()
+    .map((key) => `${key}=${typeof params[key] === "object" ? JSON.stringify(params[key]) : params[key]}`)
+    .join("&");
+
+  return crypto.createHmac("sha256", zalo.checkoutPrivateKey).update(dataMac).digest("hex");
+}
+
+function createCheckoutPayload(order) {
+  const item = order.items.map((item) => ({ id: String(item.id), name: item.name, amount: item.price * item.qty, quantity: item.qty }));
+  const method = JSON.stringify({ id: zalo.checkoutMethod, isCustom: false });
+  const extradata = JSON.stringify({ appId: zalo.appId, orderId: order.id, storeName: "JOWE Bespoke", orderGroupId: order.id });
+  const payloadForMac = {
+    amount: order.total,
+    desc: `Thanh toán đơn hàng ${order.id}`,
+    extradata,
+    item,
+    method,
+  };
+
+  return {
+    ...payloadForMac,
+    mac: createMac(payloadForMac),
+  };
 }
 
 app.get("/api/health", (_req, res) => {
@@ -116,6 +147,46 @@ app.post("/api/payments/bank/order", (req, res) => {
     vietQrUrl: createVietQrUrl(order),
     message: "Đơn hàng đang chờ thanh toán/đối soát. JOWE sẽ xác nhận sau khi nhận tiền.",
   });
+});
+
+app.post("/api/payments/zalo-checkout/order", (req, res) => {
+  const order = orders.find((item) => item.id === req.body.orderId);
+  if (!order) return res.status(404).json({ success: false, message: "Không tìm thấy đơn hàng" });
+  if (!zalo.checkoutEnabled || !zalo.checkoutPrivateKey) {
+    return res.status(400).json({ success: false, message: "Zalo Checkout chưa được kích hoạt" });
+  }
+
+  res.json({
+    success: true,
+    orderId: order.id,
+    amount: order.total,
+    method: zalo.checkoutMethod,
+    checkoutPayload: createCheckoutPayload(order),
+  });
+});
+
+app.post("/api/payments/zalo-checkout/callback", (req, res) => {
+  paymentEvents.push({
+    id: `ZALO${Date.now()}`,
+    provider: "zalo_checkout",
+    status: "received",
+    rawPayloadRedacted: req.body,
+    createdAt: new Date().toISOString(),
+  });
+
+  res.json({ success: true });
+});
+
+app.post("/api/payments/zalo-checkout/notify", (req, res) => {
+  paymentEvents.push({
+    id: `ZALONOTIFY${Date.now()}`,
+    provider: "zalo_checkout_notify",
+    status: "received",
+    rawPayloadRedacted: req.body,
+    createdAt: new Date().toISOString(),
+  });
+
+  res.json({ success: true });
 });
 
 app.post("/api/admin/orders/:orderId/confirm-payment", (req, res) => {

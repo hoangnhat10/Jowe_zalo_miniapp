@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { CheckoutSDK } from "zmp-sdk/apis";
 import { BadgePercent, Home, MapPin, Minus, Phone, Plus, ReceiptText, Search, ShoppingBag, Sparkles, Store, Ticket, X } from "lucide-react";
 import "./styles.css";
 
@@ -166,6 +167,22 @@ function App() {
       });
       const payData = await payRes.json();
       if (!payData.success) throw new Error(payData.message);
+
+      try {
+        const checkoutRes = await fetch(`${API_BASE}/payments/zalo-checkout/order`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderId: orderData.order.id }),
+        });
+        const checkoutData = await checkoutRes.json();
+
+        if (checkoutData.success) {
+          await CheckoutSDK.createOrder(checkoutData.checkoutPayload);
+          setMessage("Đã mở cổng thanh toán ngân hàng. Đơn hàng sẽ được xác nhận sau khi hệ thống nhận kết quả thanh toán.");
+        }
+      } catch {
+        setMessage("Chưa mở được cổng ngân hàng trong Zalo. Vui lòng dùng QR chuyển khoản bên dưới.");
+      }
 
       setPayment(payData);
       setCart([]);
