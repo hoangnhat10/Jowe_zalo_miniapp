@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CheckoutSDK } from "zmp-sdk/apis";
-import { BadgePercent, Home, MapPin, Minus, Phone, Plus, ReceiptText, Search, ShoppingBag, Sparkles, Store, Ticket, X } from "lucide-react";
+import { BadgePercent, Home, Minus, Phone, Plus, ReceiptText, Search, ShoppingBag, Sparkles, Store, Ticket, X } from "lucide-react";
 import "./styles.css";
 
 const PRODUCT_API = "https://jowebespoke.com/wp-json/wc/store/v1/products?per_page=24";
@@ -43,7 +43,43 @@ const navItems = [
 ];
 
 function stripHtml(value = "") {
-  return value.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
+  return decodeText(value.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")).trim();
+}
+
+function decodeText(value = "") {
+  if (typeof document === "undefined") return value;
+  const textarea = document.createElement("textarea");
+  textarea.innerHTML = value;
+  return textarea.value;
+}
+
+function productName(product) {
+  return decodeText(product?.name || "");
+}
+
+function productCategories(product) {
+  return product?.categories?.map((item) => decodeText(item.name)).filter(Boolean) || [];
+}
+
+function productSpecs(product) {
+  const text = stripHtml(product?.description || "");
+  const specs = [];
+  const patterns = [
+    ["Chất liệu", /(?:Material|Chất liệu)\s*:\s*([^\n–-]+)/i],
+    ["Màu sắc", /(?:Color|Màu sắc)\s*:\s*([^\n–-]+)/i],
+    ["Kích thước", /(?:Size|Kích thước)\s*:\s*([^\n–-]+)/i],
+  ];
+
+  patterns.forEach(([label, pattern]) => {
+    const match = text.match(pattern);
+    if (match?.[1]) specs.push({ label, value: match[1].trim() });
+  });
+
+  return specs;
+}
+
+function productSummary(product) {
+  return stripHtml(product?.short_description) || stripHtml(product?.description) || "Sản phẩm da thủ công cao cấp của JOWE Bespoke.";
 }
 
 function priceNumber(product) {
@@ -116,7 +152,7 @@ function App() {
 
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
-      const name = product.name.toLowerCase();
+      const name = productName(product).toLowerCase();
       const matchesSearch = !query || name.includes(query.toLowerCase());
       const matchesCategory = activeCategory === "all" || name.includes(activeCategory);
       return matchesSearch && matchesCategory;
@@ -146,6 +182,7 @@ function App() {
 
   async function checkout() {
     if (!cart.length) return setMessage("Giỏ hàng đang trống.");
+    if (cartTotal <= 0) return setMessage("Các sản phẩm này đang để giá liên hệ. Vui lòng gọi JOWE để chốt giá trước khi thanh toán.");
     setMessage("Đang tạo đơn hàng...");
     try {
       const orderRes = await fetch(`${API_BASE}/orders`, {
@@ -168,6 +205,7 @@ function App() {
       const payData = await payRes.json();
       if (!payData.success) throw new Error(payData.message);
 
+      let openedCheckout = false;
       try {
         const checkoutRes = await fetch(`${API_BASE}/payments/zalo-checkout/order`, {
           method: "POST",
@@ -178,6 +216,7 @@ function App() {
 
         if (checkoutData.success) {
           await CheckoutSDK.createOrder(checkoutData.checkoutPayload);
+          openedCheckout = true;
           setMessage("Đã mở cổng thanh toán ngân hàng. Đơn hàng sẽ được xác nhận sau khi hệ thống nhận kết quả thanh toán.");
         }
       } catch {
@@ -189,7 +228,7 @@ function App() {
       setVoucherCode("");
       await loadOrders();
       setTab("orders");
-      setMessage(payData.message);
+      if (!openedCheckout) setMessage(payData.message);
     } catch (error) {
       setMessage(error.message || "Không tạo được thanh toán. Hãy kiểm tra backend.");
     }
@@ -268,10 +307,23 @@ function ShopScreen({ loading, products, query, setQuery, activeCategory, setAct
 }
 
 function ProductCard({ product, addToCart, setSelected }) {
+  const cats = productCategories(product);
+  const specs = productSpecs(product);
+  const summary = productSummary(product);
+
   return (
     <article className="product-card">
-      <button className="image-button" onClick={() => setSelected(product)}><img src={product.images?.[0]?.src || categories[0].image} alt={product.name} /></button>
-      <div className="product-body"><h3>{product.name}</h3><p>{stripHtml(product.short_description) || "Sản phẩm da thủ công cao cấp của JOWE Bespoke."}</p><div className="product-footer"><strong>{money(priceNumber(product))}</strong><button onClick={() => addToCart(product)}>Thêm</button></div></div>
+      <button className="image-button" onClick={() => setSelected(product)}>
+        <img src={product.images?.[0]?.thumbnail || product.images?.[0]?.src || categories[0].image} alt={productName(product)} />
+        <span className="image-count">{product.images?.length || 1} ảnh</span>
+      </button>
+      <div className="product-body">
+        <div className="product-meta-row"><span>{cats[0] || "JOWE"}</span><span>{product.is_in_stock === false ? "Hết hàng" : "Còn hàng"}</span></div>
+        <h3>{productName(product)}</h3>
+        <p>{summary}</p>
+        {specs.length > 0 && <div className="spec-chips">{specs.slice(0, 2).map((spec) => <span key={spec.label}>{spec.value}</span>)}</div>}
+        <div className="product-footer"><strong>{money(priceNumber(product))}</strong><button onClick={() => addToCart(product)}>Thêm</button></div>
+      </div>
     </article>
   );
 }
@@ -311,14 +363,17 @@ function VoucherScreen({ vouchers, voucherCode, setVoucherCode, setTab }) {
 function Footer({ tab, setTab, cartCount }) {
   return (
     <footer className="footer-shell">
-      <div className="footer-info"><div><MapPin size={16} /> 181 Kim Mã, Ba Đình, Hà Nội</div><a href={`tel:${STORE_PHONE}`}><Phone size={16} /> {STORE_PHONE}</a></div>
       <nav className="bottom-nav">{navItems.map((item) => { const Icon = item.icon; return <button key={item.key} className={tab === item.key ? "nav-item active" : "nav-item"} onClick={() => setTab(item.key)}><Icon size={19} />{item.key === "cart" && cartCount > 0 && <i>{cartCount}</i>}<span>{item.label}</span></button>; })}</nav>
     </footer>
   );
 }
 
 function ProductModal({ product, addToCart, close }) {
-  return <div className="modal" role="dialog" aria-modal="true"><div className="modal-card"><button className="close-btn" onClick={close}><X size={20} /></button><img src={product.images?.[0]?.src || categories[0].image} alt={product.name} /><h2>{product.name}</h2><p>{stripHtml(product.description || product.short_description) || "Liên hệ JOWE để được tư vấn cá nhân hóa chất liệu, màu sắc và kích thước."}</p><div className="modal-actions"><button className="primary-btn" onClick={() => addToCart(product)}>Thêm vào giỏ</button><a className="secondary-btn dark" href={product.permalink} target="_blank" rel="noreferrer">Xem website</a></div></div></div>;
+  const specs = productSpecs(product);
+  const cats = productCategories(product);
+  const summary = productSummary(product);
+
+  return <div className="modal" role="dialog" aria-modal="true"><div className="modal-card product-detail-modal"><button className="close-btn" onClick={close}><X size={20} /></button><img src={product.images?.[0]?.src || categories[0].image} alt={productName(product)} /><div className="modal-gallery">{product.images?.slice(1, 5).map((image) => <img key={image.id || image.src} src={image.thumbnail || image.src} alt={image.alt || productName(product)} />)}</div><div className="product-detail-head"><span>{cats.join(" / ") || "JOWE Bespoke"}</span><strong>{product.is_in_stock === false ? "Hết hàng" : "Còn hàng"}</strong></div><h2>{productName(product)}</h2><p>{summary}</p>{specs.length > 0 && <div className="detail-specs">{specs.map((spec) => <div key={spec.label}><span>{spec.label}</span><b>{spec.value}</b></div>)}</div>}<div className="bespoke-note"><b>Dịch vụ bespoke</b><span>Tư vấn cá nhân hóa chất liệu, màu sắc, kích thước và hoàn thiện theo nhu cầu.</span></div><div className="modal-actions"><button className="primary-btn" onClick={() => addToCart(product)}>Thêm vào giỏ</button><a className="secondary-btn dark" href={product.permalink} target="_blank" rel="noreferrer">Xem website</a></div></div></div>;
 }
 
 let root = document.getElementById("root");
