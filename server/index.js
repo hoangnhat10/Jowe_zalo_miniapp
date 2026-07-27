@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import path from "path";
@@ -12,6 +13,11 @@ const bank = {
   bin: process.env.BANK_BIN || "970436",
   accountNumber: process.env.BANK_ACCOUNT_NUMBER || "0944234186",
   accountName: process.env.BANK_ACCOUNT_NAME || "JOWE BESPOKE",
+};
+
+const zalo = {
+  appId: process.env.ZALO_APP_ID || "",
+  environment: process.env.ZALO_MINIAPP_ENV || "testing",
 };
 
 const vouchers = [
@@ -58,7 +64,7 @@ function createVietQrUrl(order) {
 }
 
 app.get("/api/health", (_req, res) => {
-  res.json({ success: true, service: "jowe-payment-api" });
+  res.json({ success: true, service: "jowe-payment-api", zaloAppId: zalo.appId, environment: zalo.environment });
 });
 
 app.get("/api/vouchers", (_req, res) => {
