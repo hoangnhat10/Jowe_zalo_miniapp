@@ -305,22 +305,28 @@ function App() {
       setTab("orders");
       loadOrders();
 
-      try {
+      async function openZaloCheckout(method) {
         const checkoutRes = await fetch(`${API_BASE}/payments/zalo-checkout/order`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ orderId: orderData.order.id }),
+          body: JSON.stringify({ orderId: orderData.order.id, method }),
         });
         const checkoutData = await checkoutRes.json();
+        if (!checkoutData.success) throw new Error(checkoutData.message);
+        await CheckoutSDK.createOrder(checkoutData.checkoutPayload);
+        return checkoutData;
+      }
 
-        if (checkoutData.success) {
-          await CheckoutSDK.createOrder(checkoutData.checkoutPayload);
-          setMessage("Đã mở cổng thanh toán ngân hàng. Đơn hàng sẽ được xác nhận sau khi hệ thống nhận kết quả thanh toán.");
-        } else {
-          setMessage(payData.message);
-        }
+      try {
+        await openZaloCheckout("BANK");
+        setMessage("Đã mở cổng thanh toán ngân hàng.");
       } catch (error) {
-        setMessage(error?.message ? `Zalo Checkout chưa mở được: ${error.message}` : "Chưa mở được cổng ngân hàng trong Zalo. Vui lòng dùng QR chuyển khoản bên dưới.");
+        try {
+          await openZaloCheckout("BANK_SANDBOX");
+          setMessage("Đã mở cổng thanh toán thử nghiệm.");
+        } catch {
+          setMessage("Cổng ngân hàng chưa kích hoạt. QR đã sẵn sàng trong Đơn hàng.");
+        }
       }
     } catch (error) {
       setMessage(error.message || "Không tạo được thanh toán. Hãy kiểm tra backend.");
@@ -429,10 +435,11 @@ function ProductCard({ product, addToCart, setSelected }) {
   const cats = productCategories(product);
   const specs = productSpecs(product);
   const summary = productSummary(product);
+  const openProduct = () => setSelected(product);
 
   return (
-    <article className="product-card">
-      <button className="image-button" onClick={() => setSelected(product)}>
+    <article className="product-card" role="button" tabIndex={0} onClick={openProduct} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openProduct(); }}>
+      <button className="image-button" onClick={openProduct} aria-label={`Xem ${productName(product)}`}>
         <img src={product.images?.[0]?.thumbnail || product.images?.[0]?.src || categories[0].image} alt={productName(product)} />
         <span className="image-count">{product.images?.length || 1} ảnh</span>
       </button>
@@ -441,7 +448,7 @@ function ProductCard({ product, addToCart, setSelected }) {
         <h3>{productName(product)}</h3>
         <p>{summary}</p>
         {specs.length > 0 && <div className="spec-chips">{specs.slice(0, 2).map((spec) => <span key={spec.label}>{spec.value}</span>)}</div>}
-        <div className="product-footer"><strong>{priceLabel(product)}</strong><button onClick={() => addToCart(product)}>Thêm</button></div>
+        <div className="product-footer"><strong>{priceLabel(product)}</strong><button onClick={(event) => { event.stopPropagation(); addToCart(product); }}>Thêm</button></div>
       </div>
     </article>
   );
@@ -451,7 +458,7 @@ function CartScreen({ cart, vouchers, voucherCode, setVoucherCode, updateQty, su
   return (
     <section className="section page-section">
       <div className="section-heading"><span>Giỏ hàng</span><h2>Sản phẩm đã chọn</h2></div>
-      {!cart.length ? <p className="empty-cart">Chưa có sản phẩm. Hãy thêm sản phẩm bạn muốn JOWE tư vấn.</p> : <div className="cart-list">{cart.map((item) => <div className="cart-item" key={item.id}><img src={item.images?.[0]?.src || categories[0].image} alt={item.name} /><div><strong>{item.name}</strong><span>{money(priceNumber(item))}</span></div><div className="qty-control"><button onClick={() => updateQty(item.id, -1)}><Minus size={14} /></button><b>{item.qty}</b><button onClick={() => updateQty(item.id, 1)}><Plus size={14} /></button></div></div>)}</div>}
+      {!cart.length ? <p className="empty-cart">Chưa có sản phẩm. Hãy thêm sản phẩm bạn muốn JOWE tư vấn.</p> : <div className="cart-list">{cart.map((item) => <div className="cart-item" key={item.id}><img src={item.images?.[0]?.src || categories[0].image} alt={productName(item)} /><div className="cart-item-info"><strong>{productName(item)}</strong><span>{money(priceNumber(item))}</span></div><div className="qty-control"><button onClick={() => updateQty(item.id, -1)} aria-label="Giảm số lượng"><Minus size={15} /></button><b>{item.qty}</b><button onClick={() => updateQty(item.id, 1)} aria-label="Tăng số lượng"><Plus size={15} /></button></div></div>)}</div>}
       <div className="checkout-card"><label>Mã voucher</label><select value={voucherCode} onChange={(event) => setVoucherCode(event.target.value)}><option value="">Không dùng voucher</option>{vouchers.map((voucher) => <option value={voucher.code} key={voucher.code}>{voucher.code} - {voucher.title}</option>)}</select><Summary subtotal={subtotal} shippingFee={shippingFee} discount={discount} total={total} /><button className="primary-btn full" onClick={checkout}>Thanh toán</button><p>Thanh toán qua chuyển khoản ngân hàng. Nếu Zalo không mở được cổng ngân hàng, Mini App sẽ hiển thị VietQR để bạn chuyển khoản đúng nội dung.</p></div>
     </section>
   );
@@ -492,14 +499,29 @@ function OrdersScreen({ orders, loadOrders, payment, customerName }) {
       </div>
       <div className="account-grid">
         <button onClick={() => { loadOrders(); setAccountModal("orders"); }}><ReceiptText size={20} /><b>Đơn hàng</b><span>{orders.length} đơn đã tạo</span></button>
-        <button><Gift size={20} /><b>Mã mời</b><span>JOWE-FRIEND</span></button>
+        <button onClick={() => setAccountModal("invite")}><Gift size={20} /><b>Mã mời</b><span>JOWE-FRIEND</span></button>
         <button onClick={() => setAccountModal("rewards")}><BadgePercent size={20} /><b>Tích điểm</b><span>{points} điểm khả dụng</span></button>
         <button onClick={() => { loadOrders(); setAccountModal("orders"); }}><ReceiptText size={20} /><b>Lịch sử</b><span>Đơn gần đây</span></button>
       </div>
       <button className="account-contact-card" onClick={() => setAccountModal("contact")}><MapPin size={20} /><div><b>Liên hệ & địa chỉ</b><span>Showroom, hotline, website JOWE</span></div></button>
-      {accountModal && <div className="modal account-modal" role="dialog" aria-modal="true" onClick={() => setAccountModal(null)} onTouchStart={(event) => setModalTouchStart(event.touches[0].clientX)} onTouchEnd={handleAccountModalTouchEnd}><div className="modal-card" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={() => setAccountModal(null)}><X size={20} /></button>{accountModal === "rewards" ? <RewardPanel points={points} rewardMessage={rewardMessage} setRewardMessage={setRewardMessage} redeemVoucher={redeemVoucher} /> : accountModal === "contact" ? <ContactPanel /> : <OrderHistory orders={orders} payment={payment} />}</div></div>}
+      {accountModal && <div className="modal account-modal" role="dialog" aria-modal="true" onClick={() => setAccountModal(null)} onTouchStart={(event) => setModalTouchStart(event.touches[0].clientX)} onTouchEnd={handleAccountModalTouchEnd}><div className="modal-card" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={() => setAccountModal(null)}><X size={20} /></button>{accountModal === "rewards" ? <RewardPanel points={points} rewardMessage={rewardMessage} setRewardMessage={setRewardMessage} redeemVoucher={redeemVoucher} /> : accountModal === "contact" ? <ContactPanel /> : accountModal === "invite" ? <InvitePanel /> : <OrderHistory orders={orders} payment={payment} />}</div></div>}
     </section>
   );
+}
+
+function InvitePanel() {
+  const [copied, setCopied] = useState(false);
+
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText("JOWE-FRIEND");
+      setCopied(true);
+    } catch {
+      setCopied(true);
+    }
+  }
+
+  return <section className="invite-panel"><div className="section-heading compact"><span>Giới thiệu bạn bè</span><h2>Mã mời JOWE</h2></div><div className="invite-code"><span>Mã của bạn</span><strong>JOWE-FRIEND</strong></div><p>Gửi mã này cho bạn bè khi đặt hàng hoặc tư vấn tại showroom. JOWE sẽ ghi nhận ưu đãi thủ công trong giai đoạn testing.</p><button className="primary-btn full" onClick={copyCode}>{copied ? "Đã ghi nhớ mã" : "Sao chép mã"}</button></section>;
 }
 
 function ContactPanel() {
@@ -533,6 +555,7 @@ function Footer({ tab, setTab, cartCount }) {
 function ProductModal({ product, addToCart, buyNow, close }) {
   const images = product.images?.length ? product.images : [{ src: categories[0].image, thumbnail: categories[0].image }];
   const [activeIndex, setActiveIndex] = useState(0);
+  const [previewIndex, setPreviewIndex] = useState(null);
   const [touchStart, setTouchStart] = useState(null);
   const specs = productSpecs(product);
   const cats = productCategories(product);
@@ -556,7 +579,7 @@ function ProductModal({ product, addToCart, buyNow, close }) {
     setTouchStart(null);
   }
 
-  return <div className="modal" role="dialog" aria-modal="true" onClick={close} onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleModalTouchEnd}><div className="modal-card product-detail-modal" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={close}><X size={20} /></button><div className="detail-image-stage" onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleTouchEnd}><img src={images[activeIndex]?.src || categories[0].image} alt={productName(product)} /><button className="gallery-arrow left" onClick={() => showImage(activeIndex - 1)}><ChevronLeft size={18} /></button><button className="gallery-arrow right" onClick={() => showImage(activeIndex + 1)}><ChevronRight size={18} /></button><span>{activeIndex + 1}/{images.length}</span></div><div className="modal-gallery">{images.map((image, index) => <button key={image.id || image.src} className={index === activeIndex ? "active" : ""} onClick={() => showImage(index)}><img src={image.thumbnail || image.src} alt={image.alt || productName(product)} /></button>)}</div><div className="product-detail-head"><span>{cats.join(" / ") || "JOWE Bespoke"}</span><strong>{product.is_in_stock === false ? "Hết hàng" : "Còn hàng"}</strong></div><h2>{productName(product)}</h2><p>{summary}</p>{specs.length > 0 && <div className="detail-specs">{specs.map((spec) => <div key={spec.label}><span>{spec.label}</span><b>{spec.value}</b></div>)}</div>}<div className="bespoke-note"><b>Dịch vụ bespoke</b><span>Tư vấn cá nhân hóa chất liệu, màu sắc, kích thước và hoàn thiện theo nhu cầu.</span></div><div className="modal-actions sticky-actions"><button className="primary-btn" onClick={() => addToCart(product)}>Thêm vào giỏ</button><button className="pay-btn" onClick={() => buyNow(product)}>Thanh toán</button><a className="secondary-btn dark" href={product.permalink} target="_blank" rel="noreferrer">Website</a></div></div></div>;
+  return <div className="modal" role="dialog" aria-modal="true" onClick={close} onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleModalTouchEnd}><div className="modal-card product-detail-modal" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={close}><X size={20} /></button><div className="detail-image-stage" onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleTouchEnd}><button className="detail-image-button" onClick={() => setPreviewIndex(activeIndex)}><img src={images[activeIndex]?.src || categories[0].image} alt={productName(product)} /></button><button className="gallery-arrow left" onClick={() => showImage(activeIndex - 1)}><ChevronLeft size={18} /></button><button className="gallery-arrow right" onClick={() => showImage(activeIndex + 1)}><ChevronRight size={18} /></button><span>{activeIndex + 1}/{images.length}</span></div><div className="modal-gallery">{images.map((image, index) => <button key={image.id || image.src} className={index === activeIndex ? "active" : ""} onClick={() => showImage(index)}><img src={image.thumbnail || image.src} alt={image.alt || productName(product)} /></button>)}</div><div className="product-detail-head"><span>{cats.join(" / ") || "JOWE Bespoke"}</span><strong>{product.is_in_stock === false ? "Hết hàng" : "Còn hàng"}</strong></div><h2>{productName(product)}</h2><p>{summary}</p>{specs.length > 0 && <div className="detail-specs">{specs.map((spec) => <div key={spec.label}><span>{spec.label}</span><b>{spec.value}</b></div>)}</div>}<div className="bespoke-note"><b>Dịch vụ bespoke</b><span>Tư vấn cá nhân hóa chất liệu, màu sắc, kích thước và hoàn thiện theo nhu cầu.</span></div><div className="modal-actions sticky-actions"><button className="primary-btn" onClick={() => addToCart(product)}>Thêm vào giỏ</button><button className="pay-btn" onClick={() => buyNow(product)}>Thanh toán</button><a className="secondary-btn dark" href={product.permalink} target="_blank" rel="noreferrer">Website</a></div></div>{previewIndex !== null && <div className="image-preview" onClick={(event) => { event.stopPropagation(); setPreviewIndex(null); }}><button className="close-btn preview-close" onClick={() => setPreviewIndex(null)}><X size={20} /></button><button className="preview-arrow left" onClick={(event) => { event.stopPropagation(); setPreviewIndex((previewIndex - 1 + images.length) % images.length); }}><ChevronLeft size={22} /></button><img src={images[previewIndex]?.src || categories[0].image} alt={productName(product)} /><button className="preview-arrow right" onClick={(event) => { event.stopPropagation(); setPreviewIndex((previewIndex + 1) % images.length); }}><ChevronRight size={22} /></button><span>{previewIndex + 1}/{images.length}</span></div>}</div>;
 }
 
 let root = document.getElementById("root");

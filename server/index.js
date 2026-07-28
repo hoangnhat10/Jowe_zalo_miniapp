@@ -241,9 +241,9 @@ async function confirmOrderPayment(orderId, event) {
   return result.rows[0] ? mapOrder(result.rows[0]) : null;
 }
 
-function createCheckoutPayload(order) {
+function createCheckoutPayload(order, checkoutMethod = zalo.checkoutMethod) {
   const item = order.items.map((item) => ({ id: String(item.id), name: item.name, amount: item.price * item.qty, quantity: item.qty }));
-  const method = JSON.stringify({ id: zalo.checkoutMethod, isCustom: false });
+  const method = JSON.stringify({ id: checkoutMethod, isCustom: false });
   const extradata = JSON.stringify({ appId: zalo.appId, orderId: order.id, storeName: "JOWE Bespoke", orderGroupId: order.id });
   const payloadForMac = {
     amount: order.total,
@@ -338,12 +338,14 @@ app.post("/api/payments/zalo-checkout/order", async (req, res) => {
     return res.status(400).json({ success: false, message: "Zalo Checkout chưa được kích hoạt" });
   }
 
+  const checkoutMethod = req.body.method || zalo.checkoutMethod;
+
   res.json({
     success: true,
     orderId: order.id,
     amount: order.total,
-    method: zalo.checkoutMethod,
-    checkoutPayload: createCheckoutPayload(order),
+    method: checkoutMethod,
+    checkoutPayload: createCheckoutPayload(order, checkoutMethod),
   });
 });
 
