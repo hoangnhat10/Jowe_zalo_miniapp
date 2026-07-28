@@ -78,20 +78,38 @@ function withEstimatedPrice(product) {
 
 async function fetchJoweProducts() {
   if (productCache.data.length && Date.now() - productCache.updatedAt < 10 * 60 * 1000) return productCache.data;
+  const cached = await getCachedProducts();
+  if (cached && Date.now() - cached.updatedAt < 60 * 60 * 1000) {
+    productCache.data = cached.products;
+    productCache.updatedAt = cached.updatedAt;
+    return cached.products;
+  }
 
-  const pages = [1, 2, 3, 4];
-  const results = await Promise.all(
-    pages.map(async (page) => {
-      const response = await fetch(`https://jowebespoke.com/wp-json/wc/store/v1/products?per_page=100&page=${page}`);
+  const pages = [1, 2];
+  try {
+    const results = await Promise.all(
+      pages.map(async (page) => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 4500);
+        const response = await fetch(`https://jowebespoke.com/wp-json/wc/store/v1/products?per_page=100&page=${page}`, { signal: controller.signal });
+        clearTimeout(timeout);
       if (!response.ok) return [];
       const data = await response.json();
       return Array.isArray(data) ? data : [];
-    }),
-  );
-  const products = results.flat().map(withEstimatedPrice);
-  productCache.data = products;
-  productCache.updatedAt = Date.now();
-  return products;
+      }),
+    );
+    const products = results.flat().map(withEstimatedPrice);
+    if (products.length) {
+      productCache.data = products;
+      productCache.updatedAt = Date.now();
+      await saveCachedProducts(products);
+      return products;
+    }
+  } catch {
+    if (cached) return cached.products;
+  }
+
+  return cached?.products || [];
 }
 
 function calculateOrder(items, voucherCode) {
@@ -160,6 +178,30 @@ async function initDb() {
       created_at timestamptz not null default now()
     )
   `);
+  await pool.query(`
+    create table if not exists product_cache (
+      cache_key text primary key,
+      products jsonb not null default '[]'::jsonb,
+      updated_at timestamptz not null default now()
+    )
+  `);
+}
+
+async function getCachedProducts() {
+  if (!pool) return null;
+  const result = await pool.query("select products, updated_at from product_cache where cache_key = 'jowe-products'");
+  if (!result.rows[0]) return null;
+  return { products: result.rows[0].products || [], updatedAt: new Date(result.rows[0].updated_at).getTime() };
+}
+
+async function saveCachedProducts(products) {
+  if (!pool) return;
+  await pool.query(
+    `insert into product_cache (cache_key, products, updated_at)
+     values ('jowe-products', $1, now())
+     on conflict (cache_key) do update set products = excluded.products, updated_at = now()`,
+    [JSON.stringify(products)],
+  );
 }
 
 function mapOrder(row) {

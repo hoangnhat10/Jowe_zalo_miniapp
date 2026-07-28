@@ -17,25 +17,6 @@ const categories = [
   { name: "Túi nữ", slug: "women", image: "https://jowebespoke.com/wp-content/uploads/2025/12/TL_0194-scaled.jpg" },
 ];
 
-const fallbackProducts = [
-  {
-    id: 1,
-    name: "Imperium Crocodile Briefcase",
-    permalink: "https://jowebespoke.com/shop/",
-    prices: { price: "0", currency_minor_unit: 0 },
-    images: [{ src: "https://jowebespoke.com/wp-content/uploads/2026/07/polaroid-01-400x400.jpg" }],
-    short_description: "Dấu ấn độc bản cho quý ông bản lĩnh.",
-  },
-  {
-    id: 2,
-    name: "The Cipher Clutch",
-    permalink: "https://jowebespoke.com/shop/",
-    prices: { price: "0", currency_minor_unit: 0 },
-    images: [{ src: "https://jowebespoke.com/wp-content/uploads/2026/07/polaroid-01-2-400x400.jpg" }],
-    short_description: "Tinh thần của những chiếc két sắt cổ điển.",
-  },
-];
-
 const navItems = [
   { key: "home", label: "Trang chủ", icon: Home },
   { key: "shop", label: "Cửa hàng", icon: Store },
@@ -48,47 +29,6 @@ const rewardVouchers = [
   { code: "JOWE-150K", title: "Voucher 150.000đ", points: 120, description: "Dành cho đơn hàng từ 3.000.000đ." },
   { code: "BESPOKE-500K", title: "Voucher Bespoke 500.000đ", points: 320, description: "Áp dụng cho đơn bespoke hoặc đặt may theo yêu cầu." },
 ];
-
-const mockOrders = [
-  {
-    id: "JOWE-DEMO-001",
-    items: [
-      { id: 3340, name: "Atlas Legacy - Tinh tế trong từng lựa chọn", qty: 1, price: 18500000 },
-      { id: 3339, name: "Ví cầm tay da cá sấu", qty: 1, price: 12800000 },
-    ],
-    subtotal: 31300000,
-    shippingFee: 0,
-    discount: 1565000,
-    total: 29735000,
-    paymentMethod: "bank",
-    paymentStatus: "pending",
-    status: "pending_payment",
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: "JOWE-DEMO-002",
-    items: [{ id: 3341, name: "Thắt lưng da Togo", qty: 1, price: 5200000 }],
-    subtotal: 5200000,
-    shippingFee: 0,
-    discount: 0,
-    total: 5200000,
-    paymentMethod: "bank",
-    paymentStatus: "paid",
-    status: "confirmed",
-    createdAt: new Date(Date.now() - 86400000).toISOString(),
-  },
-];
-
-const mockPayment = {
-  orderId: "JOWE-DEMO-001",
-  amount: 29735000,
-  method: "BANK",
-  paymentStatus: "pending",
-  bank: { bin: "970436", accountNumber: "0364014654", accountName: "HOANG VAN NHAT" },
-  transferContent: "JOWE JOWE-DEMO-001",
-  vietQrUrl: "https://img.vietqr.io/image/970436-0364014654-compact2.png?amount=29735000&addInfo=JOWE%20JOWE-DEMO-001&accountName=HOANG%20VAN%20NHAT",
-  message: "Đơn hàng đang chờ thanh toán/đối soát. JOWE sẽ xác nhận sau khi nhận tiền.",
-};
 
 function stripHtml(value = "") {
   return decodeText(value.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")).trim();
@@ -166,14 +106,14 @@ function OkPersonIcon({ size = 19 }) {
 
 function App() {
   const [tab, setTab] = useState("home");
-  const [products, setProducts] = useState(fallbackProducts);
+  const [products, setProducts] = useState([]);
   const [vouchers, setVouchers] = useState([]);
   const [orders, setOrders] = useState([]);
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("all");
   const [cart, setCart] = useState([]);
   const [voucherCode, setVoucherCode] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null);
   const [payment, setPayment] = useState(null);
   const [message, setMessage] = useState("");
@@ -186,9 +126,9 @@ function App() {
       .then((res) => res.json())
       .then((data) => {
         const list = Array.isArray(data?.products) ? data.products : data;
-        if (mounted && Array.isArray(list) && list.length) setProducts(list);
+        if (mounted) setProducts(Array.isArray(list) ? list : []);
       })
-      .catch(() => mounted && setProducts(fallbackProducts))
+      .catch(() => mounted && setProducts([]))
       .finally(() => mounted && setLoading(false));
     return () => {
       mounted = false;
@@ -234,9 +174,9 @@ function App() {
     try {
       const res = await fetch(`${API_BASE}/orders`);
       const data = await res.json();
-      if (data.success) setOrders(data.orders?.length ? data.orders : import.meta.env.DEV ? mockOrders : []);
+      if (data.success) setOrders(data.orders || []);
     } catch {
-      setOrders(import.meta.env.DEV ? mockOrders : []);
+      setOrders([]);
     }
   }
 
@@ -341,7 +281,7 @@ function App() {
       {tab === "home" && <HomeScreen setTab={setTab} setActiveCategory={setActiveCategory} />}
       {tab === "shop" && <ShopScreen loading={loading} products={filteredProducts} query={query} setQuery={setQuery} activeCategory={activeCategory} setActiveCategory={setActiveCategory} addToCart={addToCart} setSelected={setSelected} />}
       {tab === "cart" && <CartScreen cart={cart} vouchers={vouchers} voucherCode={voucherCode} setVoucherCode={setVoucherCode} updateQty={updateQty} subtotal={cartSubtotal} shippingFee={shippingFee} discount={discount} total={cartTotal} checkout={checkout} />}
-      {tab === "orders" && <OrdersScreen orders={orders} loadOrders={loadOrders} payment={payment || (import.meta.env.DEV ? mockPayment : null)} customerName={customerName} />}
+      {tab === "orders" && <OrdersScreen orders={orders} loadOrders={loadOrders} payment={payment} customerName={customerName} />}
 
       <Footer tab={tab} setTab={setTab} cartCount={cartCount} />
       {selected && <ProductModal product={selected} addToCart={addToCart} buyNow={buyNow} close={() => setSelected(null)} />}
@@ -426,6 +366,7 @@ function ShopScreen({ loading, products, query, setQuery, activeCategory, setAct
       <label className="search-box"><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm briefcase, clutch, ví da..." /></label>
       <div className="chip-row"><button className={activeCategory === "all" ? "chip active" : "chip"} onClick={() => setActiveCategory("all")}>Tất cả</button>{categories.map((item) => <button key={item.slug} className={activeCategory === item.slug ? "chip active" : "chip"} onClick={() => setActiveCategory(item.slug)}>{item.name}</button>)}</div>
       {loading && <div className="loading compact-loading">Đang cập nhật sản phẩm mới...</div>}
+      {!loading && !products.length && <p className="empty-cart">Chưa tải được sản phẩm. Vui lòng thử lại sau hoặc gọi JOWE để được tư vấn.</p>}
       <div className="product-grid">{products.map((product) => <ProductCard key={product.id} product={product} addToCart={addToCart} setSelected={setSelected} />)}</div>
     </section>
   );
@@ -579,7 +520,7 @@ function ProductModal({ product, addToCart, buyNow, close }) {
     setTouchStart(null);
   }
 
-  return <div className="modal" role="dialog" aria-modal="true" onClick={close} onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleModalTouchEnd}><div className="modal-card product-detail-modal" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={close}><X size={20} /></button><div className="detail-image-stage" onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleTouchEnd}><button className="detail-image-button" onClick={() => setPreviewIndex(activeIndex)}><img src={images[activeIndex]?.src || categories[0].image} alt={productName(product)} /></button><button className="gallery-arrow left" onClick={() => showImage(activeIndex - 1)}><ChevronLeft size={18} /></button><button className="gallery-arrow right" onClick={() => showImage(activeIndex + 1)}><ChevronRight size={18} /></button><span>{activeIndex + 1}/{images.length}</span></div><div className="modal-gallery">{images.map((image, index) => <button key={image.id || image.src} className={index === activeIndex ? "active" : ""} onClick={() => showImage(index)}><img src={image.thumbnail || image.src} alt={image.alt || productName(product)} /></button>)}</div><div className="product-detail-head"><span>{cats.join(" / ") || "JOWE Bespoke"}</span><strong>{product.is_in_stock === false ? "Hết hàng" : "Còn hàng"}</strong></div><h2>{productName(product)}</h2><p>{summary}</p>{specs.length > 0 && <div className="detail-specs">{specs.map((spec) => <div key={spec.label}><span>{spec.label}</span><b>{spec.value}</b></div>)}</div>}<div className="bespoke-note"><b>Dịch vụ bespoke</b><span>Tư vấn cá nhân hóa chất liệu, màu sắc, kích thước và hoàn thiện theo nhu cầu.</span></div><div className="modal-actions sticky-actions"><button className="primary-btn" onClick={() => addToCart(product)}>Thêm vào giỏ</button><button className="pay-btn" onClick={() => buyNow(product)}>Thanh toán</button><a className="secondary-btn dark" href={product.permalink} target="_blank" rel="noreferrer">Website</a></div></div>{previewIndex !== null && <div className="image-preview" onClick={(event) => { event.stopPropagation(); setPreviewIndex(null); }}><button className="close-btn preview-close" onClick={() => setPreviewIndex(null)}><X size={20} /></button><button className="preview-arrow left" onClick={(event) => { event.stopPropagation(); setPreviewIndex((previewIndex - 1 + images.length) % images.length); }}><ChevronLeft size={22} /></button><img src={images[previewIndex]?.src || categories[0].image} alt={productName(product)} /><button className="preview-arrow right" onClick={(event) => { event.stopPropagation(); setPreviewIndex((previewIndex + 1) % images.length); }}><ChevronRight size={22} /></button><span>{previewIndex + 1}/{images.length}</span></div>}</div>;
+  return <div className="modal" role="dialog" aria-modal="true" onClick={close} onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleModalTouchEnd}><div className="modal-card product-detail-modal" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={close}><X size={20} /></button><div className="detail-image-stage" onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleTouchEnd}><button className="detail-image-button" onClick={() => setPreviewIndex(activeIndex)}><img src={images[activeIndex]?.src || categories[0].image} alt={productName(product)} /></button><button className="gallery-arrow left" onClick={() => showImage(activeIndex - 1)}><ChevronLeft size={18} /></button><button className="gallery-arrow right" onClick={() => showImage(activeIndex + 1)}><ChevronRight size={18} /></button><span>{activeIndex + 1}/{images.length}</span></div><div className="modal-gallery">{images.map((image, index) => <button key={image.id || image.src} className={index === activeIndex ? "active" : ""} onClick={() => showImage(index)}><img src={image.thumbnail || image.src} alt={image.alt || productName(product)} /></button>)}</div><div className="product-detail-head"><span>{cats.join(" / ") || "JOWE Bespoke"}</span><strong>{product.is_in_stock === false ? "Hết hàng" : "Còn hàng"}</strong></div><h2>{productName(product)}</h2><p>{summary}</p>{specs.length > 0 && <div className="detail-specs">{specs.map((spec) => <div key={spec.label}><span>{spec.label}</span><b>{spec.value}</b></div>)}</div>}<div className="bespoke-note"><b>Dịch vụ bespoke</b><span>Tư vấn cá nhân hóa chất liệu, màu sắc, kích thước và hoàn thiện theo nhu cầu.</span></div><div className="modal-actions sticky-actions"><button className="primary-btn" onClick={() => { addToCart(product); close(); }}>Thêm vào giỏ</button><button className="pay-btn" onClick={() => { buyNow(product); close(); }}>Thanh toán</button></div></div>{previewIndex !== null && <div className="image-preview" onClick={(event) => { event.stopPropagation(); setPreviewIndex(null); }}><button className="close-btn preview-close" onClick={() => setPreviewIndex(null)}><X size={20} /></button><button className="preview-arrow left" onClick={(event) => { event.stopPropagation(); setPreviewIndex((previewIndex - 1 + images.length) % images.length); }}><ChevronLeft size={22} /></button><img src={images[previewIndex]?.src || categories[0].image} alt={productName(product)} /><button className="preview-arrow right" onClick={(event) => { event.stopPropagation(); setPreviewIndex((previewIndex + 1) % images.length); }}><ChevronRight size={22} /></button><span>{previewIndex + 1}/{images.length}</span></div>}</div>;
 }
 
 let root = document.getElementById("root");
