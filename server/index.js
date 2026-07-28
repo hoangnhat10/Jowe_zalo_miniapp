@@ -32,6 +32,7 @@ const vouchers = [
 
 const orders = [];
 const paymentEvents = [];
+const productCache = { data: [], updatedAt: 0 };
 
 app.use(cors());
 app.use(express.json({ limit: "1mb" }));
@@ -40,6 +41,55 @@ function toPrice(item) {
   const raw = Number(item?.price || item?.prices?.price || 0);
   const minor = Number(item?.prices?.currency_minor_unit || 0);
   return raw ? Math.round(raw / 10 ** minor) : 0;
+}
+
+function estimatePrice(product) {
+  const text = `${product.name || ""} ${product.categories?.map((item) => item.name).join(" ") || ""}`.toLowerCase();
+  if (text.includes("briefcase") || text.includes("cặp") || text.includes("atlas") || text.includes("imperium")) return 18500000;
+  if (text.includes("clutch")) return 12800000;
+  if (text.includes("wallet") || text.includes("card") || text.includes("ví")) return 4500000;
+  if (text.includes("belt") || text.includes("thắt lưng")) return 5200000;
+  if (text.includes("jacket") || text.includes("áo")) return 32000000;
+  if (text.includes("women") || text.includes("bag")) return 16800000;
+  return 9800000;
+}
+
+function withEstimatedPrice(product) {
+  const hasPrice = Number(product?.prices?.price || 0) > 0;
+  if (hasPrice) return product;
+  const price = estimatePrice(product);
+  return {
+    ...product,
+    estimated_price: true,
+    prices: {
+      ...(product.prices || {}),
+      price: String(price),
+      regular_price: String(price),
+      sale_price: String(price),
+      currency_code: "VND",
+      currency_symbol: "₫",
+      currency_minor_unit: 0,
+      currency_suffix: " ₫",
+    },
+  };
+}
+
+async function fetchJoweProducts() {
+  if (productCache.data.length && Date.now() - productCache.updatedAt < 10 * 60 * 1000) return productCache.data;
+
+  const pages = [1, 2, 3, 4];
+  const results = await Promise.all(
+    pages.map(async (page) => {
+      const response = await fetch(`https://jowebespoke.com/wp-json/wc/store/v1/products?per_page=100&page=${page}`);
+      if (!response.ok) return [];
+      const data = await response.json();
+      return Array.isArray(data) ? data : [];
+    }),
+  );
+  const products = results.flat().map(withEstimatedPrice);
+  productCache.data = products;
+  productCache.updatedAt = Date.now();
+  return products;
 }
 
 function calculateOrder(items, voucherCode) {
@@ -100,6 +150,15 @@ app.get("/api/health", (_req, res) => {
 
 app.get("/api/vouchers", (_req, res) => {
   res.json({ success: true, vouchers });
+});
+
+app.get("/api/products", async (_req, res) => {
+  try {
+    const products = await fetchJoweProducts();
+    res.json({ success: true, products });
+  } catch (error) {
+    res.status(502).json({ success: false, message: "Không tải được sản phẩm JOWE", detail: error.message });
+  }
 });
 
 app.get("/api/orders", (_req, res) => {

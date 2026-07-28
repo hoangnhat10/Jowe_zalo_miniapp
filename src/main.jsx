@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CheckoutSDK } from "zmp-sdk/apis";
-import { BadgePercent, Home, Minus, Phone, Plus, ReceiptText, Search, ShoppingBag, Sparkles, Store, Ticket, X } from "lucide-react";
+import { BadgePercent, ChevronLeft, ChevronRight, Gift, Home, Minus, Phone, Plus, ReceiptText, Search, ShoppingBag, Sparkles, Store, X } from "lucide-react";
 import "./styles.css";
 
-const PRODUCT_API = "https://jowebespoke.com/wp-json/wc/store/v1/products?per_page=24";
 const API_BASE = import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? "http://localhost:3001/api" : "https://jowe-zalo-miniapp.onrender.com/api");
+const PRODUCT_API = `${API_BASE}/products`;
 const STORE_PHONE = "0944234186";
 
 const categories = [
@@ -38,8 +38,13 @@ const navItems = [
   { key: "home", label: "Trang chủ", icon: Home },
   { key: "shop", label: "Cửa hàng", icon: Store },
   { key: "cart", label: "Giỏ hàng", icon: ShoppingBag },
-  { key: "orders", label: "Đơn hàng", icon: ReceiptText },
-  { key: "vouchers", label: "Voucher", icon: Ticket },
+  { key: "orders", label: "Của tôi", icon: OkPersonIcon },
+];
+
+const rewardVouchers = [
+  { code: "JOWE-50K", title: "Voucher 50.000đ", points: 50, description: "Áp dụng cho phụ kiện da và dịch vụ chăm sóc sản phẩm." },
+  { code: "JOWE-150K", title: "Voucher 150.000đ", points: 120, description: "Dành cho đơn hàng từ 3.000.000đ." },
+  { code: "BESPOKE-500K", title: "Voucher Bespoke 500.000đ", points: 320, description: "Áp dụng cho đơn bespoke hoặc đặt may theo yêu cầu." },
 ];
 
 function stripHtml(value = "") {
@@ -88,6 +93,12 @@ function priceNumber(product) {
   return raw ? Math.round(raw / 10 ** minor) : 0;
 }
 
+function priceLabel(product) {
+  const price = priceNumber(product);
+  if (!price) return "Liên hệ";
+  return product?.estimated_price ? `Từ ${money(price)}` : money(price);
+}
+
 function money(value) {
   if (!value) return "Liên hệ";
   return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(value);
@@ -97,6 +108,17 @@ function statusText(order) {
   if (order.paymentStatus === "paid") return "Đã xác nhận thanh toán";
   if (order.status === "pending_payment") return "Chờ thanh toán/đối soát";
   return "Đang xử lý";
+}
+
+function OkPersonIcon({ size = 19 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+      <path d="M7 8h27a7 7 0 0 1 7 7v12a7 7 0 0 1-7 7H21L8 43l4-9H7a7 7 0 0 1-7-7V15a7 7 0 0 1 7-7Z" fill="#fff8ea" stroke="currentColor" strokeWidth="4" />
+      <path d="M10 22h4v4h-4v-4Zm8 0h4v4h-4v-4Zm8 0h4v4h-4v-4Z" fill="currentColor" />
+      <circle cx="38" cy="23" r="8" fill="#ffd7bd" stroke="currentColor" strokeWidth="4" />
+      <path d="M47 16 55 5c2-3 7-1 6 3l-5 22c-1 4-5 7-9 7h-2v20c0 3-2 5-5 5s-5-2-5-5V42h-5v15c0 3-2 5-5 5s-5-2-5-5V36c0-8 6-14 14-14" fill="#ffd06b" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
 }
 
 function App() {
@@ -117,7 +139,10 @@ function App() {
     let mounted = true;
     fetch(PRODUCT_API)
       .then((res) => res.json())
-      .then((data) => mounted && setProducts(Array.isArray(data) && data.length ? data : fallbackProducts))
+      .then((data) => {
+        const list = Array.isArray(data?.products) ? data.products : data;
+        if (mounted) setProducts(Array.isArray(list) && list.length ? list : fallbackProducts);
+      })
       .catch(() => mounted && setProducts(fallbackProducts))
       .finally(() => mounted && setLoading(false));
     return () => {
@@ -172,8 +197,13 @@ function App() {
       if (exists) return current.map((item) => (item.id === product.id ? { ...item, qty: item.qty + 1 } : item));
       return [...current, { ...product, qty: 1 }];
     });
-    setTab("cart");
     setMessage("Đã thêm sản phẩm vào giỏ hàng.");
+    window.setTimeout(() => setMessage(""), 1800);
+  }
+
+  function buyNow(product) {
+    addToCart(product);
+    setTab("cart");
   }
 
   function updateQty(productId, step) {
@@ -242,11 +272,10 @@ function App() {
       {tab === "home" && <HomeScreen setTab={setTab} setActiveCategory={setActiveCategory} />}
       {tab === "shop" && <ShopScreen loading={loading} products={filteredProducts} query={query} setQuery={setQuery} activeCategory={activeCategory} setActiveCategory={setActiveCategory} addToCart={addToCart} setSelected={setSelected} />}
       {tab === "cart" && <CartScreen cart={cart} vouchers={vouchers} voucherCode={voucherCode} setVoucherCode={setVoucherCode} updateQty={updateQty} subtotal={cartSubtotal} shippingFee={shippingFee} discount={discount} total={cartTotal} checkout={checkout} />}
-      {tab === "orders" && <OrdersScreen orders={orders} loadOrders={loadOrders} payment={payment} />}
-      {tab === "vouchers" && <VoucherScreen vouchers={vouchers} voucherCode={voucherCode} setVoucherCode={setVoucherCode} setTab={setTab} />}
+      {tab === "orders" && <OrdersScreen orders={orders} loadOrders={loadOrders} payment={payment} setTab={setTab} />}
 
       <Footer tab={tab} setTab={setTab} cartCount={cartCount} />
-      {selected && <ProductModal product={selected} addToCart={addToCart} close={() => setSelected(null)} />}
+      {selected && <ProductModal product={selected} addToCart={addToCart} buyNow={buyNow} close={() => setSelected(null)} />}
     </main>
   );
 }
@@ -280,6 +309,23 @@ function HomeScreen({ setTab, setActiveCategory }) {
         <span>JOWE là thương hiệu độc lập, tự do sáng tạo và chế tác các sản phẩm đồ da cao cấp không thể sao chép.</span>
       </section>
 
+      <section className="home-highlights">
+        <div><b>30+</b><span>Năm thủ công da</span></div>
+        <div><b>1:1</b><span>Tư vấn bespoke</span></div>
+        <div><b>2</b><span>Showroom Hà Nội</span></div>
+      </section>
+
+      <section className="section story-section">
+        <div className="story-card">
+          <img src="https://jowebespoke.com/wp-content/uploads/2024/11/close-up-engraving-art-tools-1-scaled.jpg" alt="Nghệ nhân JOWE" />
+          <div>
+            <span>Nghệ thuật chế tác</span>
+            <h2>Mỗi cá nhân, một thiết kế</h2>
+            <p>Chọn chất liệu, màu sắc, kích thước và chi tiết hoàn thiện để tạo nên sản phẩm mang dấu ấn riêng.</p>
+          </div>
+        </div>
+      </section>
+
       <section className="section">
         <div className="section-heading"><span>Danh mục nổi bật</span><h2>Chọn phong cách của bạn</h2></div>
         <div className="category-grid">
@@ -291,6 +337,15 @@ function HomeScreen({ setTab, setActiveCategory }) {
           ))}
         </div>
       </section>
+
+      <section className="section showroom-section">
+        <div>
+          <span>The Art of Living</span>
+          <h2>Ghé JOWE để cảm nhận da thật</h2>
+          <p>181 Kim Mã, Ba Đình, Hà Nội. Hotline tư vấn: {STORE_PHONE}</p>
+          <button className="primary-btn" onClick={() => setTab("shop")}>Khám phá bộ sưu tập</button>
+        </div>
+      </section>
     </>
   );
 }
@@ -298,9 +353,9 @@ function HomeScreen({ setTab, setActiveCategory }) {
 function ShopScreen({ loading, products, query, setQuery, activeCategory, setActiveCategory, addToCart, setSelected }) {
   return (
     <section className="section page-section">
-      <div className="section-heading row"><div><span>Cửa hàng</span><h2>Sản phẩm mới từ website</h2></div><button className="reset-btn" onClick={() => setActiveCategory("all")}>Tất cả</button></div>
+      <div className="section-heading"><span>Cửa hàng</span><h2>Sản phẩm mới từ JOWE Bespoke</h2></div>
       <label className="search-box"><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm briefcase, clutch, ví da..." /></label>
-      <div className="chip-row">{categories.map((item) => <button key={item.slug} className={activeCategory === item.slug ? "chip active" : "chip"} onClick={() => setActiveCategory(item.slug)}>{item.name}</button>)}</div>
+      <div className="chip-row"><button className={activeCategory === "all" ? "chip active" : "chip"} onClick={() => setActiveCategory("all")}>Tất cả</button>{categories.map((item) => <button key={item.slug} className={activeCategory === item.slug ? "chip active" : "chip"} onClick={() => setActiveCategory(item.slug)}>{item.name}</button>)}</div>
       {loading ? <div className="loading">Đang tải sản phẩm JOWE...</div> : <div className="product-grid">{products.map((product) => <ProductCard key={product.id} product={product} addToCart={addToCart} setSelected={setSelected} />)}</div>}
     </section>
   );
@@ -322,7 +377,7 @@ function ProductCard({ product, addToCart, setSelected }) {
         <h3>{productName(product)}</h3>
         <p>{summary}</p>
         {specs.length > 0 && <div className="spec-chips">{specs.slice(0, 2).map((spec) => <span key={spec.label}>{spec.value}</span>)}</div>}
-        <div className="product-footer"><strong>{money(priceNumber(product))}</strong><button onClick={() => addToCart(product)}>Thêm</button></div>
+        <div className="product-footer"><strong>{priceLabel(product)}</strong><button onClick={() => addToCart(product)}>Thêm</button></div>
       </div>
     </article>
   );
@@ -342,14 +397,53 @@ function Summary({ subtotal, shippingFee, discount, total }) {
   return <div className="summary"><div><span>Tạm tính</span><b>{money(subtotal)}</b></div><div><span>Phí vận chuyển</span><b>{shippingFee ? money(shippingFee) : "Miễn phí"}</b></div><div><span>Giảm giá</span><b>-{discount ? money(discount) : "0 đ"}</b></div><div className="total"><span>Tổng thanh toán</span><b>{money(total)}</b></div></div>;
 }
 
-function OrdersScreen({ orders, loadOrders, payment }) {
+function OrdersScreen({ orders, loadOrders, payment, setTab }) {
+  const points = orders.reduce((sum, order) => sum + Math.floor((order.total || 0) / 100000), 0);
+  const [rewardMessage, setRewardMessage] = useState("");
+  const [accountModal, setAccountModal] = useState(null);
+  const [modalTouchStart, setModalTouchStart] = useState(null);
+
+  function redeemVoucher(reward) {
+    if (points < reward.points) {
+      setRewardMessage(`Bạn cần thêm ${reward.points - points} điểm để đổi ${reward.title}.`);
+      return;
+    }
+
+    setRewardMessage(`Đã ghi nhận yêu cầu đổi ${reward.title}. JOWE sẽ xác nhận voucher ${reward.code}.`);
+  }
+
+  function handleAccountModalTouchEnd(event) {
+    if (modalTouchStart === null) return;
+    const delta = event.changedTouches[0].clientX - modalTouchStart;
+    if (delta > 86) setAccountModal(null);
+    setModalTouchStart(null);
+  }
+
   return (
     <section className="section page-section">
-      <div className="section-heading row"><div><span>Của tôi</span><h2>Chi tiết đơn hàng</h2></div><button className="reset-btn" onClick={loadOrders}>Tải lại</button></div>
+      <div className="section-heading"><span>Của tôi</span><h2>Tài khoản JOWE</h2></div>
+      <div className="account-hero">
+        <div><b>Khách JOWE</b><span>Hạng thành viên: Bespoke Member</span></div>
+        <strong>{points} điểm</strong>
+      </div>
+      <div className="account-grid">
+        <button onClick={() => { loadOrders(); setAccountModal("orders"); }}><ReceiptText size={20} /><b>Đơn hàng</b><span>{orders.length} đơn đã tạo</span></button>
+        <button><Gift size={20} /><b>Mã mời</b><span>JOWE-FRIEND</span></button>
+        <button className="wide" onClick={() => setAccountModal("rewards")}><BadgePercent size={20} /><b>Tích điểm đổi thưởng</b><span>{points} điểm khả dụng, bấm để đổi voucher</span></button>
+        <button className="wide" onClick={() => { loadOrders(); setAccountModal("orders"); }}><ReceiptText size={20} /><b>Lịch sử mua hàng</b><span>Xem đơn gần đây và trạng thái thanh toán</span></button>
+      </div>
       {payment && <PaymentCard payment={payment} />}
-      {!orders.length ? <p className="empty-cart">Bạn chưa có đơn hàng nào trên Mini App.</p> : <div className="order-list">{orders.map((order) => <article className="order-card" key={order.id}><div className="order-head"><b>{order.id}</b><span>{statusText(order)}</span></div>{order.items.map((item) => <div className="order-line" key={`${order.id}-${item.id}`}><span>{item.name} x{item.qty}</span><b>{money(item.price * item.qty)}</b></div>)}<Summary subtotal={order.subtotal} shippingFee={order.shippingFee} discount={order.discount} total={order.total} /></article>)}</div>}
+      {accountModal && <div className="modal account-modal" role="dialog" aria-modal="true" onClick={() => setAccountModal(null)} onTouchStart={(event) => setModalTouchStart(event.touches[0].clientX)} onTouchEnd={handleAccountModalTouchEnd}><div className="modal-card" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={() => setAccountModal(null)}><X size={20} /></button>{accountModal === "rewards" ? <RewardPanel points={points} rewardMessage={rewardMessage} setRewardMessage={setRewardMessage} redeemVoucher={redeemVoucher} /> : <OrderHistory orders={orders} />}</div></div>}
     </section>
   );
+}
+
+function RewardPanel({ points, rewardMessage, setRewardMessage, redeemVoucher }) {
+  return <section className="reward-panel compact-panel"><div className="reward-head"><div><span>Đổi thưởng</span><h2>Đổi điểm lấy voucher</h2></div><strong>{points} điểm</strong></div><div className="reward-progress"><i style={{ width: `${Math.min(100, (points / 320) * 100)}%` }} /></div><p>Mỗi 100.000đ trong đơn hàng đã xác nhận tương đương 1 điểm. Điểm chỉ dùng để đổi voucher sau khi JOWE xác nhận thanh toán.</p>{rewardMessage && <button className="reward-message" onClick={() => setRewardMessage("")}>{rewardMessage}</button>}<div className="reward-list">{rewardVouchers.map((reward) => <article key={reward.code} className={points >= reward.points ? "reward-card available" : "reward-card"}><div><b>{reward.title}</b><span>{reward.code}</span><p>{reward.description}</p></div><div className="reward-side"><strong>{reward.points} điểm</strong><button onClick={() => redeemVoucher(reward)}>{points >= reward.points ? "Đổi ngay" : "Chưa đủ"}</button></div></article>)}</div></section>;
+}
+
+function OrderHistory({ orders }) {
+  return <section className="order-history-panel"><div className="section-heading compact"><span>Đơn gần đây</span><h2>Lịch sử mua hàng</h2></div>{!orders.length ? <div className="soft-empty"><ReceiptText size={22} /><span>Chưa có đơn hàng. Chọn sản phẩm yêu thích để bắt đầu.</span></div> : <div className="order-list">{orders.map((order) => <article className="order-card" key={order.id}><div className="order-head"><b>{order.id}</b><span>{statusText(order)}</span></div>{order.items.map((item) => <div className="order-line" key={`${order.id}-${item.id}`}><span>{item.name} x{item.qty}</span><b>{money(item.price * item.qty)}</b></div>)}<Summary subtotal={order.subtotal} shippingFee={order.shippingFee} discount={order.discount} total={order.total} /></article>)}</div>}</section>;
 }
 
 function PaymentCard({ payment }) {
@@ -363,17 +457,38 @@ function VoucherScreen({ vouchers, voucherCode, setVoucherCode, setTab }) {
 function Footer({ tab, setTab, cartCount }) {
   return (
     <footer className="footer-shell">
-      <nav className="bottom-nav">{navItems.map((item) => { const Icon = item.icon; return <button key={item.key} className={tab === item.key ? "nav-item active" : "nav-item"} onClick={() => setTab(item.key)}><Icon size={19} />{item.key === "cart" && cartCount > 0 && <i>{cartCount}</i>}<span>{item.label}</span></button>; })}</nav>
+      <nav className="bottom-nav">{navItems.map((item) => { const Icon = item.icon; return <button key={item.key} className={tab === item.key ? "nav-item active" : "nav-item"} onClick={() => setTab(item.key)}><Icon size={item.key === "orders" ? 25 : 19} />{item.key === "cart" && cartCount > 0 && <i>{cartCount}</i>}<span>{item.label}</span></button>; })}</nav>
     </footer>
   );
 }
 
-function ProductModal({ product, addToCart, close }) {
+function ProductModal({ product, addToCart, buyNow, close }) {
+  const images = product.images?.length ? product.images : [{ src: categories[0].image, thumbnail: categories[0].image }];
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [touchStart, setTouchStart] = useState(null);
   const specs = productSpecs(product);
   const cats = productCategories(product);
   const summary = productSummary(product);
 
-  return <div className="modal" role="dialog" aria-modal="true"><div className="modal-card product-detail-modal"><button className="close-btn" onClick={close}><X size={20} /></button><img src={product.images?.[0]?.src || categories[0].image} alt={productName(product)} /><div className="modal-gallery">{product.images?.slice(1, 5).map((image) => <img key={image.id || image.src} src={image.thumbnail || image.src} alt={image.alt || productName(product)} />)}</div><div className="product-detail-head"><span>{cats.join(" / ") || "JOWE Bespoke"}</span><strong>{product.is_in_stock === false ? "Hết hàng" : "Còn hàng"}</strong></div><h2>{productName(product)}</h2><p>{summary}</p>{specs.length > 0 && <div className="detail-specs">{specs.map((spec) => <div key={spec.label}><span>{spec.label}</span><b>{spec.value}</b></div>)}</div>}<div className="bespoke-note"><b>Dịch vụ bespoke</b><span>Tư vấn cá nhân hóa chất liệu, màu sắc, kích thước và hoàn thiện theo nhu cầu.</span></div><div className="modal-actions"><button className="primary-btn" onClick={() => addToCart(product)}>Thêm vào giỏ</button><a className="secondary-btn dark" href={product.permalink} target="_blank" rel="noreferrer">Xem website</a></div></div></div>;
+  function showImage(index) {
+    setActiveIndex((index + images.length) % images.length);
+  }
+
+  function handleTouchEnd(event) {
+    if (touchStart === null) return;
+    const delta = event.changedTouches[0].clientX - touchStart;
+    if (Math.abs(delta) > 42) showImage(activeIndex + (delta < 0 ? 1 : -1));
+    setTouchStart(null);
+  }
+
+  function handleModalTouchEnd(event) {
+    if (touchStart === null) return;
+    const delta = event.changedTouches[0].clientX - touchStart;
+    if (delta > 86) close();
+    setTouchStart(null);
+  }
+
+  return <div className="modal" role="dialog" aria-modal="true" onClick={close} onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleModalTouchEnd}><div className="modal-card product-detail-modal" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={close}><X size={20} /></button><div className="detail-image-stage" onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleTouchEnd}><img src={images[activeIndex]?.src || categories[0].image} alt={productName(product)} /><button className="gallery-arrow left" onClick={() => showImage(activeIndex - 1)}><ChevronLeft size={18} /></button><button className="gallery-arrow right" onClick={() => showImage(activeIndex + 1)}><ChevronRight size={18} /></button><span>{activeIndex + 1}/{images.length}</span></div><div className="modal-gallery">{images.map((image, index) => <button key={image.id || image.src} className={index === activeIndex ? "active" : ""} onClick={() => showImage(index)}><img src={image.thumbnail || image.src} alt={image.alt || productName(product)} /></button>)}</div><div className="product-detail-head"><span>{cats.join(" / ") || "JOWE Bespoke"}</span><strong>{product.is_in_stock === false ? "Hết hàng" : "Còn hàng"}</strong></div><h2>{productName(product)}</h2><p>{summary}</p>{specs.length > 0 && <div className="detail-specs">{specs.map((spec) => <div key={spec.label}><span>{spec.label}</span><b>{spec.value}</b></div>)}</div>}<div className="bespoke-note"><b>Dịch vụ bespoke</b><span>Tư vấn cá nhân hóa chất liệu, màu sắc, kích thước và hoàn thiện theo nhu cầu.</span></div><div className="modal-actions sticky-actions"><button className="primary-btn" onClick={() => addToCart(product)}>Thêm vào giỏ</button><button className="pay-btn" onClick={() => buyNow(product)}>Thanh toán</button><a className="secondary-btn dark" href={product.permalink} target="_blank" rel="noreferrer">Website</a></div></div></div>;
 }
 
 let root = document.getElementById("root");
