@@ -16,6 +16,7 @@
     "dotenv": "latest",
     "express": "latest",
     "lucide-react": "latest",
+    "pg": "^8.22.0",
     "react": "latest",
     "react-dom": "latest",
     "typescript": "latest",

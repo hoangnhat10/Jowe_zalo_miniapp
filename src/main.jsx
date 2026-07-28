@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { CheckoutSDK } from "zmp-sdk/apis";
-import { BadgePercent, ChevronLeft, ChevronRight, Gift, Home, Minus, Phone, Plus, ReceiptText, Search, ShoppingBag, Sparkles, Store, X } from "lucide-react";
+import { CheckoutSDK, getUserInfo } from "zmp-sdk/apis";
+import { BadgePercent, ChevronLeft, ChevronRight, Gift, Globe2, Home, MapPin, Minus, Phone, Plus, ReceiptText, Search, ShoppingBag, Sparkles, Store, X } from "lucide-react";
 import "./styles.css";
 
 const API_BASE = import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? "http://localhost:3001/api" : "https://jowe-zalo-miniapp.onrender.com/api");
 const PRODUCT_API = `${API_BASE}/products`;
 const STORE_PHONE = "0944234186";
+const STORE_ADDRESS = "181 Kim Mã, Ba Đình, Hà Nội";
+const STORE_WEBSITE = "https://jowebespoke.com";
 
 const categories = [
   { name: "Bộ sưu tập Bespoke", slug: "bespoke", image: "https://jowebespoke.com/wp-content/uploads/2025/12/511418938_693562500115220_8261241369340977106_n.jpg" },
@@ -46,6 +48,47 @@ const rewardVouchers = [
   { code: "JOWE-150K", title: "Voucher 150.000đ", points: 120, description: "Dành cho đơn hàng từ 3.000.000đ." },
   { code: "BESPOKE-500K", title: "Voucher Bespoke 500.000đ", points: 320, description: "Áp dụng cho đơn bespoke hoặc đặt may theo yêu cầu." },
 ];
+
+const mockOrders = [
+  {
+    id: "JOWE-DEMO-001",
+    items: [
+      { id: 3340, name: "Atlas Legacy - Tinh tế trong từng lựa chọn", qty: 1, price: 18500000 },
+      { id: 3339, name: "Ví cầm tay da cá sấu", qty: 1, price: 12800000 },
+    ],
+    subtotal: 31300000,
+    shippingFee: 0,
+    discount: 1565000,
+    total: 29735000,
+    paymentMethod: "bank",
+    paymentStatus: "pending",
+    status: "pending_payment",
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "JOWE-DEMO-002",
+    items: [{ id: 3341, name: "Thắt lưng da Togo", qty: 1, price: 5200000 }],
+    subtotal: 5200000,
+    shippingFee: 0,
+    discount: 0,
+    total: 5200000,
+    paymentMethod: "bank",
+    paymentStatus: "paid",
+    status: "confirmed",
+    createdAt: new Date(Date.now() - 86400000).toISOString(),
+  },
+];
+
+const mockPayment = {
+  orderId: "JOWE-DEMO-001",
+  amount: 29735000,
+  method: "BANK",
+  paymentStatus: "pending",
+  bank: { bin: "970436", accountNumber: "0364014654", accountName: "HOANG VAN NHAT" },
+  transferContent: "JOWE JOWE-DEMO-001",
+  vietQrUrl: "https://img.vietqr.io/image/970436-0364014654-compact2.png?amount=29735000&addInfo=JOWE%20JOWE-DEMO-001&accountName=HOANG%20VAN%20NHAT",
+  message: "Đơn hàng đang chờ thanh toán/đối soát. JOWE sẽ xác nhận sau khi nhận tiền.",
+};
 
 function stripHtml(value = "") {
   return decodeText(value.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")).trim();
@@ -123,25 +166,27 @@ function OkPersonIcon({ size = 19 }) {
 
 function App() {
   const [tab, setTab] = useState("home");
-  const [products, setProducts] = useState([]);
+  const [products, setProducts] = useState(fallbackProducts);
   const [vouchers, setVouchers] = useState([]);
   const [orders, setOrders] = useState([]);
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("all");
   const [cart, setCart] = useState([]);
   const [voucherCode, setVoucherCode] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState(null);
   const [payment, setPayment] = useState(null);
   const [message, setMessage] = useState("");
+  const [customerName, setCustomerName] = useState("Khách JOWE");
 
   useEffect(() => {
     let mounted = true;
+    setLoading(true);
     fetch(PRODUCT_API)
       .then((res) => res.json())
       .then((data) => {
         const list = Array.isArray(data?.products) ? data.products : data;
-        if (mounted) setProducts(Array.isArray(list) && list.length ? list : fallbackProducts);
+        if (mounted && Array.isArray(list) && list.length) setProducts(list);
       })
       .catch(() => mounted && setProducts(fallbackProducts))
       .finally(() => mounted && setLoading(false));
@@ -154,6 +199,26 @@ function App() {
     loadVouchers();
     loadOrders();
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    getUserInfo()
+      .then(({ userInfo }) => {
+        if (mounted && userInfo?.name) setCustomerName(userInfo.name);
+      })
+      .catch(() => {
+        if (mounted) setCustomerName("Khách JOWE");
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!message) return undefined;
+    const timer = window.setTimeout(() => setMessage(""), 2600);
+    return () => window.clearTimeout(timer);
+  }, [message]);
 
   async function loadVouchers() {
     try {
@@ -169,9 +234,9 @@ function App() {
     try {
       const res = await fetch(`${API_BASE}/orders`);
       const data = await res.json();
-      if (data.success) setOrders(data.orders);
+      if (data.success) setOrders(data.orders?.length ? data.orders : import.meta.env.DEV ? mockOrders : []);
     } catch {
-      setOrders([]);
+      setOrders(import.meta.env.DEV ? mockOrders : []);
     }
   }
 
@@ -198,7 +263,6 @@ function App() {
       return [...current, { ...product, qty: 1 }];
     });
     setMessage("Đã thêm sản phẩm vào giỏ hàng.");
-    window.setTimeout(() => setMessage(""), 1800);
   }
 
   function buyNow(product) {
@@ -220,7 +284,7 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           voucherCode,
-          customer: { name: "Khách Zalo", phone: STORE_PHONE },
+          customer: { name: customerName, phone: STORE_PHONE },
           items: cart.map((item) => ({ id: item.id, name: item.name, image: item.images?.[0]?.src, qty: item.qty, prices: item.prices })),
         }),
       });
@@ -235,7 +299,12 @@ function App() {
       const payData = await payRes.json();
       if (!payData.success) throw new Error(payData.message);
 
-      let openedCheckout = false;
+      setPayment(payData);
+      setCart([]);
+      setVoucherCode("");
+      setTab("orders");
+      loadOrders();
+
       try {
         const checkoutRes = await fetch(`${API_BASE}/payments/zalo-checkout/order`, {
           method: "POST",
@@ -246,19 +315,13 @@ function App() {
 
         if (checkoutData.success) {
           await CheckoutSDK.createOrder(checkoutData.checkoutPayload);
-          openedCheckout = true;
           setMessage("Đã mở cổng thanh toán ngân hàng. Đơn hàng sẽ được xác nhận sau khi hệ thống nhận kết quả thanh toán.");
+        } else {
+          setMessage(payData.message);
         }
-      } catch {
-        setMessage("Chưa mở được cổng ngân hàng trong Zalo. Vui lòng dùng QR chuyển khoản bên dưới.");
+      } catch (error) {
+        setMessage(error?.message ? `Zalo Checkout chưa mở được: ${error.message}` : "Chưa mở được cổng ngân hàng trong Zalo. Vui lòng dùng QR chuyển khoản bên dưới.");
       }
-
-      setPayment(payData);
-      setCart([]);
-      setVoucherCode("");
-      await loadOrders();
-      setTab("orders");
-      if (!openedCheckout) setMessage(payData.message);
     } catch (error) {
       setMessage(error.message || "Không tạo được thanh toán. Hãy kiểm tra backend.");
     }
@@ -272,7 +335,7 @@ function App() {
       {tab === "home" && <HomeScreen setTab={setTab} setActiveCategory={setActiveCategory} />}
       {tab === "shop" && <ShopScreen loading={loading} products={filteredProducts} query={query} setQuery={setQuery} activeCategory={activeCategory} setActiveCategory={setActiveCategory} addToCart={addToCart} setSelected={setSelected} />}
       {tab === "cart" && <CartScreen cart={cart} vouchers={vouchers} voucherCode={voucherCode} setVoucherCode={setVoucherCode} updateQty={updateQty} subtotal={cartSubtotal} shippingFee={shippingFee} discount={discount} total={cartTotal} checkout={checkout} />}
-      {tab === "orders" && <OrdersScreen orders={orders} loadOrders={loadOrders} payment={payment} setTab={setTab} />}
+      {tab === "orders" && <OrdersScreen orders={orders} loadOrders={loadOrders} payment={payment || (import.meta.env.DEV ? mockPayment : null)} customerName={customerName} />}
 
       <Footer tab={tab} setTab={setTab} cartCount={cartCount} />
       {selected && <ProductModal product={selected} addToCart={addToCart} buyNow={buyNow} close={() => setSelected(null)} />}
@@ -342,7 +405,7 @@ function HomeScreen({ setTab, setActiveCategory }) {
         <div>
           <span>The Art of Living</span>
           <h2>Ghé JOWE để cảm nhận da thật</h2>
-          <p>181 Kim Mã, Ba Đình, Hà Nội. Hotline tư vấn: {STORE_PHONE}</p>
+          <p>{STORE_ADDRESS}. Hotline tư vấn: {STORE_PHONE}</p>
           <button className="primary-btn" onClick={() => setTab("shop")}>Khám phá bộ sưu tập</button>
         </div>
       </section>
@@ -356,7 +419,8 @@ function ShopScreen({ loading, products, query, setQuery, activeCategory, setAct
       <div className="section-heading"><span>Cửa hàng</span><h2>Sản phẩm mới từ JOWE Bespoke</h2></div>
       <label className="search-box"><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm briefcase, clutch, ví da..." /></label>
       <div className="chip-row"><button className={activeCategory === "all" ? "chip active" : "chip"} onClick={() => setActiveCategory("all")}>Tất cả</button>{categories.map((item) => <button key={item.slug} className={activeCategory === item.slug ? "chip active" : "chip"} onClick={() => setActiveCategory(item.slug)}>{item.name}</button>)}</div>
-      {loading ? <div className="loading">Đang tải sản phẩm JOWE...</div> : <div className="product-grid">{products.map((product) => <ProductCard key={product.id} product={product} addToCart={addToCart} setSelected={setSelected} />)}</div>}
+      {loading && <div className="loading compact-loading">Đang cập nhật sản phẩm mới...</div>}
+      <div className="product-grid">{products.map((product) => <ProductCard key={product.id} product={product} addToCart={addToCart} setSelected={setSelected} />)}</div>
     </section>
   );
 }
@@ -397,7 +461,7 @@ function Summary({ subtotal, shippingFee, discount, total }) {
   return <div className="summary"><div><span>Tạm tính</span><b>{money(subtotal)}</b></div><div><span>Phí vận chuyển</span><b>{shippingFee ? money(shippingFee) : "Miễn phí"}</b></div><div><span>Giảm giá</span><b>-{discount ? money(discount) : "0 đ"}</b></div><div className="total"><span>Tổng thanh toán</span><b>{money(total)}</b></div></div>;
 }
 
-function OrdersScreen({ orders, loadOrders, payment, setTab }) {
+function OrdersScreen({ orders, loadOrders, payment, customerName }) {
   const points = orders.reduce((sum, order) => sum + Math.floor((order.total || 0) / 100000), 0);
   const [rewardMessage, setRewardMessage] = useState("");
   const [accountModal, setAccountModal] = useState(null);
@@ -423,27 +487,31 @@ function OrdersScreen({ orders, loadOrders, payment, setTab }) {
     <section className="section page-section">
       <div className="section-heading"><span>Của tôi</span><h2>Tài khoản JOWE</h2></div>
       <div className="account-hero">
-        <div><b>Khách JOWE</b><span>Hạng thành viên: Bespoke Member</span></div>
+        <div><b>{customerName}</b><span>Hạng thành viên: Bespoke Member</span></div>
         <strong>{points} điểm</strong>
       </div>
       <div className="account-grid">
         <button onClick={() => { loadOrders(); setAccountModal("orders"); }}><ReceiptText size={20} /><b>Đơn hàng</b><span>{orders.length} đơn đã tạo</span></button>
         <button><Gift size={20} /><b>Mã mời</b><span>JOWE-FRIEND</span></button>
-        <button className="wide" onClick={() => setAccountModal("rewards")}><BadgePercent size={20} /><b>Tích điểm đổi thưởng</b><span>{points} điểm khả dụng, bấm để đổi voucher</span></button>
-        <button className="wide" onClick={() => { loadOrders(); setAccountModal("orders"); }}><ReceiptText size={20} /><b>Lịch sử mua hàng</b><span>Xem đơn gần đây và trạng thái thanh toán</span></button>
+        <button onClick={() => setAccountModal("rewards")}><BadgePercent size={20} /><b>Tích điểm</b><span>{points} điểm khả dụng</span></button>
+        <button onClick={() => { loadOrders(); setAccountModal("orders"); }}><ReceiptText size={20} /><b>Lịch sử</b><span>Đơn gần đây</span></button>
       </div>
-      {payment && <PaymentCard payment={payment} />}
-      {accountModal && <div className="modal account-modal" role="dialog" aria-modal="true" onClick={() => setAccountModal(null)} onTouchStart={(event) => setModalTouchStart(event.touches[0].clientX)} onTouchEnd={handleAccountModalTouchEnd}><div className="modal-card" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={() => setAccountModal(null)}><X size={20} /></button>{accountModal === "rewards" ? <RewardPanel points={points} rewardMessage={rewardMessage} setRewardMessage={setRewardMessage} redeemVoucher={redeemVoucher} /> : <OrderHistory orders={orders} />}</div></div>}
+      <button className="account-contact-card" onClick={() => setAccountModal("contact")}><MapPin size={20} /><div><b>Liên hệ & địa chỉ</b><span>Showroom, hotline, website JOWE</span></div></button>
+      {accountModal && <div className="modal account-modal" role="dialog" aria-modal="true" onClick={() => setAccountModal(null)} onTouchStart={(event) => setModalTouchStart(event.touches[0].clientX)} onTouchEnd={handleAccountModalTouchEnd}><div className="modal-card" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={() => setAccountModal(null)}><X size={20} /></button>{accountModal === "rewards" ? <RewardPanel points={points} rewardMessage={rewardMessage} setRewardMessage={setRewardMessage} redeemVoucher={redeemVoucher} /> : accountModal === "contact" ? <ContactPanel /> : <OrderHistory orders={orders} payment={payment} />}</div></div>}
     </section>
   );
+}
+
+function ContactPanel() {
+  return <section className="contact-panel"><div className="section-heading compact"><span>JOWE Bespoke</span><h2>Thông tin liên hệ</h2></div><div className="contact-list"><a href={`https://maps.google.com/?q=${encodeURIComponent(STORE_ADDRESS)}`} target="_blank" rel="noreferrer"><MapPin size={20} /><span>Showroom</span><b>{STORE_ADDRESS}</b></a><a href={`tel:${STORE_PHONE}`}><Phone size={20} /><span>Hotline</span><b>{STORE_PHONE}</b></a><a href={STORE_WEBSITE} target="_blank" rel="noreferrer"><Globe2 size={20} /><span>Website</span><b>jowebespoke.com</b></a></div><p>JOWE tư vấn sản phẩm da bespoke, đặt làm riêng và chăm sóc sản phẩm theo lịch hẹn.</p></section>;
 }
 
 function RewardPanel({ points, rewardMessage, setRewardMessage, redeemVoucher }) {
   return <section className="reward-panel compact-panel"><div className="reward-head"><div><span>Đổi thưởng</span><h2>Đổi điểm lấy voucher</h2></div><strong>{points} điểm</strong></div><div className="reward-progress"><i style={{ width: `${Math.min(100, (points / 320) * 100)}%` }} /></div><p>Mỗi 100.000đ trong đơn hàng đã xác nhận tương đương 1 điểm. Điểm chỉ dùng để đổi voucher sau khi JOWE xác nhận thanh toán.</p>{rewardMessage && <button className="reward-message" onClick={() => setRewardMessage("")}>{rewardMessage}</button>}<div className="reward-list">{rewardVouchers.map((reward) => <article key={reward.code} className={points >= reward.points ? "reward-card available" : "reward-card"}><div><b>{reward.title}</b><span>{reward.code}</span><p>{reward.description}</p></div><div className="reward-side"><strong>{reward.points} điểm</strong><button onClick={() => redeemVoucher(reward)}>{points >= reward.points ? "Đổi ngay" : "Chưa đủ"}</button></div></article>)}</div></section>;
 }
 
-function OrderHistory({ orders }) {
-  return <section className="order-history-panel"><div className="section-heading compact"><span>Đơn gần đây</span><h2>Lịch sử mua hàng</h2></div>{!orders.length ? <div className="soft-empty"><ReceiptText size={22} /><span>Chưa có đơn hàng. Chọn sản phẩm yêu thích để bắt đầu.</span></div> : <div className="order-list">{orders.map((order) => <article className="order-card" key={order.id}><div className="order-head"><b>{order.id}</b><span>{statusText(order)}</span></div>{order.items.map((item) => <div className="order-line" key={`${order.id}-${item.id}`}><span>{item.name} x{item.qty}</span><b>{money(item.price * item.qty)}</b></div>)}<Summary subtotal={order.subtotal} shippingFee={order.shippingFee} discount={order.discount} total={order.total} /></article>)}</div>}</section>;
+function OrderHistory({ orders, payment }) {
+  return <section className="order-history-panel"><div className="section-heading compact"><span>Đơn gần đây</span><h2>Lịch sử mua hàng</h2></div>{!orders.length ? <div className="soft-empty"><ReceiptText size={22} /><span>Chưa có đơn hàng. Chọn sản phẩm yêu thích để bắt đầu.</span></div> : <div className="order-list">{orders.map((order) => <article className="order-card" key={order.id}><div className="order-head"><b>{order.id}</b><span>{statusText(order)}</span></div>{order.items.map((item) => <div className="order-line" key={`${order.id}-${item.id}`}><span>{item.name} x{item.qty}</span><b>{money(item.price * item.qty)}</b></div>)}<Summary subtotal={order.subtotal} shippingFee={order.shippingFee} discount={order.discount} total={order.total} />{payment?.orderId === order.id && order.paymentStatus !== "paid" && <PaymentCard payment={payment} />}</article>)}</div>}</section>;
 }
 
 function PaymentCard({ payment }) {

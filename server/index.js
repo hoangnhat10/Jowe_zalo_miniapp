@@ -3,12 +3,14 @@ import express from "express";
 import cors from "cors";
 import crypto from "crypto";
 import path from "path";
+import pg from "pg";
 import { fileURLToPath } from "url";
 
 const app = express();
 const port = process.env.PORT || process.env.API_PORT || 3001;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distPath = path.resolve(__dirname, "..", "www");
+const pool = process.env.DATABASE_URL ? new pg.Pool({ connectionString: process.env.DATABASE_URL }) : null;
 
 const bank = {
   bin: process.env.BANK_BIN || "970436",
@@ -21,7 +23,7 @@ const zalo = {
   environment: process.env.ZALO_MINIAPP_ENV || "testing",
   checkoutEnabled: process.env.ZALO_CHECKOUT_ENABLED === "true",
   checkoutPrivateKey: process.env.ZALO_CHECKOUT_PRIVATE_KEY || "",
-  checkoutMethod: process.env.ZALO_CHECKOUT_METHOD || (process.env.ZALO_MINIAPP_ENV === "production" ? "BANK" : "BANK_SANDBOX"),
+  checkoutMethod: process.env.ZALO_CHECKOUT_METHOD || "BANK",
 };
 
 const vouchers = [
@@ -126,6 +128,119 @@ function createMac(params) {
   return crypto.createHmac("sha256", zalo.checkoutPrivateKey).update(dataMac).digest("hex");
 }
 
+async function initDb() {
+  if (!pool) return;
+  await pool.query(`
+    create table if not exists orders (
+      id text primary key,
+      customer jsonb not null default '{}'::jsonb,
+      items jsonb not null default '[]'::jsonb,
+      subtotal integer not null default 0,
+      shipping_fee integer not null default 0,
+      discount integer not null default 0,
+      total integer not null default 0,
+      voucher jsonb,
+      payment_method text not null default 'bank',
+      payment_status text not null default 'pending',
+      status text not null default 'pending_payment',
+      payment_event_id text,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    )
+  `);
+  await pool.query(`
+    create table if not exists payment_events (
+      id text primary key,
+      order_id text references orders(id) on delete set null,
+      provider text not null,
+      provider_transaction_id text,
+      amount integer,
+      status text not null,
+      raw_payload jsonb,
+      created_at timestamptz not null default now()
+    )
+  `);
+}
+
+function mapOrder(row) {
+  return {
+    id: row.id,
+    customer: row.customer || {},
+    items: row.items || [],
+    subtotal: row.subtotal,
+    shippingFee: row.shipping_fee,
+    discount: row.discount,
+    total: row.total,
+    voucher: row.voucher,
+    paymentMethod: row.payment_method,
+    paymentStatus: row.payment_status,
+    status: row.status,
+    paymentEventId: row.payment_event_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+async function listOrders() {
+  if (!pool) return [...orders].reverse();
+  const result = await pool.query("select * from orders order by created_at desc limit 100");
+  return result.rows.map(mapOrder);
+}
+
+async function findOrder(orderId) {
+  if (!pool) return orders.find((item) => item.id === orderId);
+  const result = await pool.query("select * from orders where id = $1", [orderId]);
+  return result.rows[0] ? mapOrder(result.rows[0]) : null;
+}
+
+async function saveOrder(order) {
+  if (!pool) {
+    orders.push(order);
+    return order;
+  }
+
+  await pool.query(
+    `insert into orders (id, customer, items, subtotal, shipping_fee, discount, total, voucher, payment_method, payment_status, status, created_at, updated_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())`,
+    [order.id, order.customer, JSON.stringify(order.items), order.subtotal, order.shippingFee, order.discount, order.total, order.voucher, order.paymentMethod, order.paymentStatus, order.status, order.createdAt],
+  );
+  return order;
+}
+
+async function savePaymentEvent(event) {
+  if (!pool) {
+    paymentEvents.push(event);
+    return event;
+  }
+
+  await pool.query(
+    `insert into payment_events (id, order_id, provider, provider_transaction_id, amount, status, raw_payload, created_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [event.id, event.orderId || null, event.provider, event.providerTransactionId || null, event.amount || null, event.status, event.rawPayloadRedacted || event.rawPayload || null, event.createdAt],
+  );
+  return event;
+}
+
+async function confirmOrderPayment(orderId, event) {
+  if (!pool) {
+    const order = orders.find((item) => item.id === orderId);
+    if (!order) return null;
+    order.paymentStatus = "paid";
+    order.status = "confirmed";
+    order.paymentEventId = event.id;
+    return order;
+  }
+
+  const result = await pool.query(
+    `update orders
+     set payment_status = 'paid', status = 'confirmed', payment_event_id = $2, updated_at = now()
+     where id = $1
+     returning *`,
+    [orderId, event.id],
+  );
+  return result.rows[0] ? mapOrder(result.rows[0]) : null;
+}
+
 function createCheckoutPayload(order) {
   const item = order.items.map((item) => ({ id: String(item.id), name: item.name, amount: item.price * item.qty, quantity: item.qty }));
   const method = JSON.stringify({ id: zalo.checkoutMethod, isCustom: false });
@@ -145,7 +260,7 @@ function createCheckoutPayload(order) {
 }
 
 app.get("/api/health", (_req, res) => {
-  res.json({ success: true, service: "jowe-payment-api", zaloAppId: zalo.appId, environment: zalo.environment });
+  res.json({ success: true, service: "jowe-payment-api", zaloAppId: zalo.appId, environment: zalo.environment, database: pool ? "postgres" : "memory" });
 });
 
 app.get("/api/vouchers", (_req, res) => {
@@ -161,11 +276,15 @@ app.get("/api/products", async (_req, res) => {
   }
 });
 
-app.get("/api/orders", (_req, res) => {
-  res.json({ success: true, orders: [...orders].reverse() });
+app.get("/api/orders", async (_req, res) => {
+  try {
+    res.json({ success: true, orders: await listOrders() });
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Không tải được đơn hàng", detail: error.message });
+  }
 });
 
-app.post("/api/orders", (req, res) => {
+app.post("/api/orders", async (req, res) => {
   const items = Array.isArray(req.body.items) ? req.body.items : [];
   if (!items.length) return res.status(400).json({ success: false, message: "Giỏ hàng đang trống" });
 
@@ -187,12 +306,16 @@ app.post("/api/orders", (req, res) => {
     createdAt: new Date().toISOString(),
   };
 
-  orders.push(order);
-  res.status(201).json({ success: true, order });
+  try {
+    await saveOrder(order);
+    res.status(201).json({ success: true, order });
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Không lưu được đơn hàng", detail: error.message });
+  }
 });
 
-app.post("/api/payments/bank/order", (req, res) => {
-  const order = orders.find((item) => item.id === req.body.orderId);
+app.post("/api/payments/bank/order", async (req, res) => {
+  const order = await findOrder(req.body.orderId);
   if (!order) return res.status(404).json({ success: false, message: "Không tìm thấy đơn hàng" });
 
   res.json({
@@ -208,8 +331,8 @@ app.post("/api/payments/bank/order", (req, res) => {
   });
 });
 
-app.post("/api/payments/zalo-checkout/order", (req, res) => {
-  const order = orders.find((item) => item.id === req.body.orderId);
+app.post("/api/payments/zalo-checkout/order", async (req, res) => {
+  const order = await findOrder(req.body.orderId);
   if (!order) return res.status(404).json({ success: false, message: "Không tìm thấy đơn hàng" });
   if (!zalo.checkoutEnabled || !zalo.checkoutPrivateKey) {
     return res.status(400).json({ success: false, message: "Zalo Checkout chưa được kích hoạt" });
@@ -224,9 +347,10 @@ app.post("/api/payments/zalo-checkout/order", (req, res) => {
   });
 });
 
-app.post("/api/payments/zalo-checkout/callback", (req, res) => {
-  paymentEvents.push({
+app.post("/api/payments/zalo-checkout/callback", async (req, res) => {
+  await savePaymentEvent({
     id: `ZALO${Date.now()}`,
+    orderId: req.body?.orderId || req.body?.extradata?.orderId,
     provider: "zalo_checkout",
     status: "received",
     rawPayloadRedacted: req.body,
@@ -236,9 +360,10 @@ app.post("/api/payments/zalo-checkout/callback", (req, res) => {
   res.json({ success: true });
 });
 
-app.post("/api/payments/zalo-checkout/notify", (req, res) => {
-  paymentEvents.push({
+app.post("/api/payments/zalo-checkout/notify", async (req, res) => {
+  await savePaymentEvent({
     id: `ZALONOTIFY${Date.now()}`,
+    orderId: req.body?.orderId || req.body?.extradata?.orderId,
     provider: "zalo_checkout_notify",
     status: "received",
     rawPayloadRedacted: req.body,
@@ -248,24 +373,24 @@ app.post("/api/payments/zalo-checkout/notify", (req, res) => {
   res.json({ success: true });
 });
 
-app.post("/api/admin/orders/:orderId/confirm-payment", (req, res) => {
-  const order = orders.find((item) => item.id === req.params.orderId);
-  if (!order) return res.status(404).json({ success: false, message: "Không tìm thấy đơn hàng" });
-  if (order.paymentStatus === "paid") return res.json({ success: true, order });
+app.post("/api/admin/orders/:orderId/confirm-payment", async (req, res) => {
+  const existing = await findOrder(req.params.orderId);
+  if (!existing) return res.status(404).json({ success: false, message: "Không tìm thấy đơn hàng" });
+  if (existing.paymentStatus === "paid") return res.json({ success: true, order: existing });
 
   const event = {
     id: `PAY${Date.now()}`,
+    orderId: existing.id,
     provider: "manual_bank",
-    providerTransactionId: req.body.transactionId || `MANUAL-${order.id}`,
-    amount: order.total,
+    providerTransactionId: req.body.transactionId || `MANUAL-${existing.id}`,
+    amount: existing.total,
     status: "paid",
     createdAt: new Date().toISOString(),
   };
 
-  paymentEvents.push(event);
-  order.paymentStatus = "paid";
-  order.status = "confirmed";
-  order.paymentEventId = event.id;
+  await savePaymentEvent(event);
+  const order = await confirmOrderPayment(existing.id, event);
+  if (!order) return res.status(404).json({ success: false, message: "Không tìm thấy đơn hàng" });
   res.json({ success: true, order });
 });
 
@@ -275,6 +400,13 @@ app.get(/.*/, (_req, res) => {
   res.sendFile(path.join(distPath, "index.html"));
 });
 
-app.listen(port, () => {
-  console.log(`JOWE payment API running at http://localhost:${port}`);
-});
+initDb()
+  .then(() => {
+    app.listen(port, () => {
+      console.log(`JOWE payment API running at http://localhost:${port}`);
+    });
+  })
+  .catch((error) => {
+    console.error("Cannot initialize database", error);
+    process.exit(1);
+  });
