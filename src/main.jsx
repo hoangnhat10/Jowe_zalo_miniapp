@@ -87,6 +87,12 @@ function money(value) {
   return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(value);
 }
 
+function inviteCodeFrom(value = "Khach JOWE") {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
+  return `JOWE-${hash.toString(36).toUpperCase().slice(0, 6).padEnd(6, "0")}`;
+}
+
 function statusText(order) {
   if (order.paymentStatus === "paid") return "Đã xác nhận thanh toán";
   if (order.status === "pending_payment") return "Chờ thanh toán/đối soát";
@@ -118,6 +124,7 @@ function App() {
   const [payment, setPayment] = useState(null);
   const [message, setMessage] = useState("");
   const [customerName, setCustomerName] = useState("Khách JOWE");
+  const [customerId, setCustomerId] = useState("");
 
   useEffect(() => {
     let mounted = true;
@@ -145,6 +152,7 @@ function App() {
     getUserInfo()
       .then(({ userInfo }) => {
         if (mounted && userInfo?.name) setCustomerName(userInfo.name);
+        if (mounted && userInfo?.id) setCustomerId(userInfo.id);
       })
       .catch(() => {
         if (mounted) setCustomerName("Khách JOWE");
@@ -281,7 +289,7 @@ function App() {
       {tab === "home" && <HomeScreen setTab={setTab} setActiveCategory={setActiveCategory} />}
       {tab === "shop" && <ShopScreen loading={loading} products={filteredProducts} query={query} setQuery={setQuery} activeCategory={activeCategory} setActiveCategory={setActiveCategory} addToCart={addToCart} setSelected={setSelected} />}
       {tab === "cart" && <CartScreen cart={cart} vouchers={vouchers} voucherCode={voucherCode} setVoucherCode={setVoucherCode} updateQty={updateQty} subtotal={cartSubtotal} shippingFee={shippingFee} discount={discount} total={cartTotal} checkout={checkout} />}
-      {tab === "orders" && <OrdersScreen orders={orders} loadOrders={loadOrders} payment={payment} customerName={customerName} />}
+      {tab === "orders" && <OrdersScreen orders={orders} loadOrders={loadOrders} payment={payment} customerName={customerName} customerId={customerId} />}
 
       <Footer tab={tab} setTab={setTab} cartCount={cartCount} />
       {selected && <ProductModal product={selected} addToCart={addToCart} buyNow={buyNow} close={() => setSelected(null)} />}
@@ -409,11 +417,20 @@ function Summary({ subtotal, shippingFee, discount, total }) {
   return <div className="summary"><div><span>Tạm tính</span><b>{money(subtotal)}</b></div><div><span>Phí vận chuyển</span><b>{shippingFee ? money(shippingFee) : "Miễn phí"}</b></div><div><span>Giảm giá</span><b>-{discount ? money(discount) : "0 đ"}</b></div><div className="total"><span>Tổng thanh toán</span><b>{money(total)}</b></div></div>;
 }
 
-function OrdersScreen({ orders, loadOrders, payment, customerName }) {
-  const points = orders.reduce((sum, order) => sum + Math.floor((order.total || 0) / 100000), 0);
+function OrdersScreen({ orders, loadOrders, payment, customerName, customerId }) {
+  const inviteCode = inviteCodeFrom(customerId || customerName);
+  const referralStorageKey = `jowe-referral-${inviteCode}`;
+  const [referralBonus, setReferralBonus] = useState(() => Number(localStorage.getItem(referralStorageKey) || 0));
+  const [referralCode, setReferralCode] = useState("");
+  const [referralMessage, setReferralMessage] = useState("");
+  const points = orders.reduce((sum, order) => sum + Math.floor((order.total || 0) / 100000), 0) + referralBonus;
   const [rewardMessage, setRewardMessage] = useState("");
   const [accountModal, setAccountModal] = useState(null);
   const [modalTouchStart, setModalTouchStart] = useState(null);
+
+  useEffect(() => {
+    setReferralBonus(Number(localStorage.getItem(referralStorageKey) || 0));
+  }, [referralStorageKey]);
 
   function redeemVoucher(reward) {
     if (points < reward.points) {
@@ -431,6 +448,26 @@ function OrdersScreen({ orders, loadOrders, payment, customerName }) {
     setModalTouchStart(null);
   }
 
+  function applyReferralCode() {
+    const code = referralCode.trim().toUpperCase();
+    if (!/^JOWE-[A-Z0-9]{6}$/.test(code)) {
+      setReferralMessage("Mã mời chưa đúng định dạng. Ví dụ: JOWE-ABC123.");
+      return;
+    }
+    if (code === inviteCode) {
+      setReferralMessage("Bạn không thể nhập mã mời của chính mình.");
+      return;
+    }
+    if (referralBonus > 0) {
+      setReferralMessage("Tài khoản này đã nhận điểm từ mã mời trước đó.");
+      return;
+    }
+
+    localStorage.setItem(referralStorageKey, "30");
+    setReferralBonus(30);
+    setReferralMessage("Đã cộng 30 điểm mã mời vào tài khoản của bạn.");
+  }
+
   return (
     <section className="section page-section">
       <div className="section-heading"><span>Của tôi</span><h2>Tài khoản JOWE</h2></div>
@@ -445,24 +482,24 @@ function OrdersScreen({ orders, loadOrders, payment, customerName }) {
         <button onClick={() => { loadOrders(); setAccountModal("orders"); }}><ReceiptText size={20} /><b>Lịch sử</b><span>Đơn gần đây</span></button>
       </div>
       <button className="account-contact-card" onClick={() => setAccountModal("contact")}><MapPin size={20} /><div><b>Liên hệ & địa chỉ</b><span>Showroom, hotline, website JOWE</span></div></button>
-      {accountModal && <div className="modal account-modal" role="dialog" aria-modal="true" onClick={() => setAccountModal(null)} onTouchStart={(event) => setModalTouchStart(event.touches[0].clientX)} onTouchEnd={handleAccountModalTouchEnd}><div className="modal-card" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={() => setAccountModal(null)}><X size={20} /></button>{accountModal === "rewards" ? <RewardPanel points={points} rewardMessage={rewardMessage} setRewardMessage={setRewardMessage} redeemVoucher={redeemVoucher} /> : accountModal === "contact" ? <ContactPanel /> : accountModal === "invite" ? <InvitePanel /> : <OrderHistory orders={orders} payment={payment} />}</div></div>}
+      {accountModal && <div className="modal account-modal" role="dialog" aria-modal="true" onClick={() => setAccountModal(null)} onTouchStart={(event) => setModalTouchStart(event.touches[0].clientX)} onTouchEnd={handleAccountModalTouchEnd}><div className="modal-card" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={() => setAccountModal(null)}><X size={20} /></button>{accountModal === "rewards" ? <RewardPanel points={points} rewardMessage={rewardMessage} setRewardMessage={setRewardMessage} redeemVoucher={redeemVoucher} /> : accountModal === "contact" ? <ContactPanel /> : accountModal === "invite" ? <InvitePanel inviteCode={inviteCode} referralCode={referralCode} setReferralCode={setReferralCode} referralMessage={referralMessage} applyReferralCode={applyReferralCode} /> : <OrderHistory orders={orders} payment={payment} />}</div></div>}
     </section>
   );
 }
 
-function InvitePanel() {
+function InvitePanel({ inviteCode, referralCode, setReferralCode, referralMessage, applyReferralCode }) {
   const [copied, setCopied] = useState(false);
 
   async function copyCode() {
     try {
-      await navigator.clipboard.writeText("JOWE-FRIEND");
+      await navigator.clipboard.writeText(inviteCode);
       setCopied(true);
     } catch {
       setCopied(true);
     }
   }
 
-  return <section className="invite-panel"><div className="section-heading compact"><span>Giới thiệu bạn bè</span><h2>Mã mời JOWE</h2></div><div className="invite-code"><span>Mã của bạn</span><strong>JOWE-FRIEND</strong></div><p>Gửi mã này cho bạn bè khi đặt hàng hoặc tư vấn tại showroom. JOWE sẽ ghi nhận ưu đãi thủ công trong giai đoạn testing.</p><button className="primary-btn full" onClick={copyCode}>{copied ? "Đã ghi nhớ mã" : "Sao chép mã"}</button></section>;
+  return <section className="invite-panel"><div className="section-heading compact"><span>Giới thiệu bạn bè</span><h2>Mã mời JOWE</h2></div><div className="invite-code"><span>Mã của bạn</span><strong>{inviteCode}</strong></div><p>Gửi mã này cho bạn bè khi đặt hàng. Mỗi tài khoản chỉ được nhập một mã mời và nhận 30 điểm một lần.</p><button className="primary-btn full" onClick={copyCode}>{copied ? "Đã sao chép mã" : "Sao chép mã của tôi"}</button><div className="referral-form"><label>Nhập mã mời của bạn bè</label><div><input value={referralCode} onChange={(event) => setReferralCode(event.target.value.toUpperCase())} placeholder="JOWE-ABC123" /><button onClick={applyReferralCode}>Nhận điểm</button></div>{referralMessage && <span>{referralMessage}</span>}</div></section>;
 }
 
 function ContactPanel() {
@@ -499,14 +536,26 @@ function ProductModal({ product, addToCart, buyNow, close }) {
   const images = product.images?.length ? product.images : [{ src: categories[0].image, thumbnail: categories[0].image }];
   const [activeIndex, setActiveIndex] = useState(0);
   const [previewIndex, setPreviewIndex] = useState(null);
+  const [imageLoaded, setImageLoaded] = useState(false);
   const [touchStart, setTouchStart] = useState(null);
   const specs = productSpecs(product);
   const cats = productCategories(product);
   const summary = productSummary(product);
 
   function showImage(index) {
+    setImageLoaded(false);
     setActiveIndex((index + images.length) % images.length);
   }
+
+  useEffect(() => {
+    setImageLoaded(false);
+    [activeIndex, activeIndex + 1, activeIndex - 1].forEach((index) => {
+      const image = images[(index + images.length) % images.length];
+      if (!image?.src) return;
+      const preload = new Image();
+      preload.src = image.src;
+    });
+  }, [activeIndex, images]);
 
   function handleTouchEnd(event) {
     if (touchStart === null) return;
@@ -522,7 +571,46 @@ function ProductModal({ product, addToCart, buyNow, close }) {
     setTouchStart(null);
   }
 
-  return <div className="modal" role="dialog" aria-modal="true" onClick={close} onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleModalTouchEnd}><div className="modal-card product-detail-modal" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={close}><X size={20} /></button><div className="detail-image-stage" onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleTouchEnd}><button className="detail-image-button" onClick={() => setPreviewIndex(activeIndex)}><img src={images[activeIndex]?.src || categories[0].image} alt={productName(product)} /></button><button className="gallery-arrow left" onClick={() => showImage(activeIndex - 1)}><ChevronLeft size={18} /></button><button className="gallery-arrow right" onClick={() => showImage(activeIndex + 1)}><ChevronRight size={18} /></button><span>{activeIndex + 1}/{images.length}</span></div><div className="modal-gallery">{images.map((image, index) => <button key={image.id || image.src} className={index === activeIndex ? "active" : ""} onClick={() => showImage(index)}><img src={image.thumbnail || image.src} alt={image.alt || productName(product)} /></button>)}</div><div className="product-detail-head"><span>{cats.join(" / ") || "JOWE Bespoke"}</span><strong>{product.is_in_stock === false ? "Hết hàng" : "Còn hàng"}</strong></div><h2>{productName(product)}</h2><p>{summary}</p>{specs.length > 0 && <div className="detail-specs">{specs.map((spec) => <div key={spec.label}><span>{spec.label}</span><b>{spec.value}</b></div>)}</div>}<div className="bespoke-note"><b>Dịch vụ bespoke</b><span>Tư vấn cá nhân hóa chất liệu, màu sắc, kích thước và hoàn thiện theo nhu cầu.</span></div><div className="modal-actions sticky-actions"><button className="primary-btn" onClick={() => { addToCart(product); close(); }}>Thêm vào giỏ</button><button className="pay-btn" onClick={() => { buyNow(product); close(); }}>Thanh toán</button></div></div>{previewIndex !== null && <div className="image-preview" onClick={(event) => { event.stopPropagation(); setPreviewIndex(null); }}><button className="close-btn preview-close" onClick={() => setPreviewIndex(null)}><X size={20} /></button><button className="preview-arrow left" onClick={(event) => { event.stopPropagation(); setPreviewIndex((previewIndex - 1 + images.length) % images.length); }}><ChevronLeft size={22} /></button><img src={images[previewIndex]?.src || categories[0].image} alt={productName(product)} /><button className="preview-arrow right" onClick={(event) => { event.stopPropagation(); setPreviewIndex((previewIndex + 1) % images.length); }}><ChevronRight size={22} /></button><span>{previewIndex + 1}/{images.length}</span></div>}</div>;
+  return <div className="modal" role="dialog" aria-modal="true" onClick={close} onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleModalTouchEnd}><div className="modal-card product-detail-modal" onClick={(event) => event.stopPropagation()}><button className="close-btn" onClick={close}><X size={20} /></button><div className="detail-image-stage" onTouchStart={(event) => setTouchStart(event.touches[0].clientX)} onTouchEnd={handleTouchEnd}>{!imageLoaded && <span className="image-loading">Đang tải ảnh...</span>}<button className="detail-image-button" onClick={() => setPreviewIndex(activeIndex)}><img className={imageLoaded ? "loaded" : "loading"} src={images[activeIndex]?.src || images[activeIndex]?.thumbnail || categories[0].image} alt={productName(product)} onLoad={() => setImageLoaded(true)} /></button><button className="gallery-arrow left" onClick={() => showImage(activeIndex - 1)}><ChevronLeft size={18} /></button><button className="gallery-arrow right" onClick={() => showImage(activeIndex + 1)}><ChevronRight size={18} /></button><span>{activeIndex + 1}/{images.length}</span></div><div className="modal-gallery">{images.map((image, index) => <button key={image.id || image.src} className={index === activeIndex ? "active" : ""} onClick={() => showImage(index)}><img src={image.thumbnail || image.src} alt={image.alt || productName(product)} /></button>)}</div><div className="product-detail-head"><span>{cats.join(" / ") || "JOWE Bespoke"}</span><strong>{product.is_in_stock === false ? "Hết hàng" : "Còn hàng"}</strong></div><h2>{productName(product)}</h2><p>{summary}</p>{specs.length > 0 && <div className="detail-specs">{specs.map((spec) => <div key={spec.label}><span>{spec.label}</span><b>{spec.value}</b></div>)}</div>}<div className="bespoke-note"><b>Dịch vụ bespoke</b><span>Tư vấn cá nhân hóa chất liệu, màu sắc, kích thước và hoàn thiện theo nhu cầu.</span></div><div className="modal-actions sticky-actions"><button className="primary-btn" onClick={() => { addToCart(product); close(); }}>Thêm vào giỏ</button><button className="pay-btn" onClick={() => { buyNow(product); close(); }}>Thanh toán</button></div></div>{previewIndex !== null && <ImagePreview images={images} index={previewIndex} setIndex={setPreviewIndex} title={productName(product)} />}</div>;
+}
+
+function ImagePreview({ images, index, setIndex, title }) {
+  const [scale, setScale] = useState(1);
+  const [touchInfo, setTouchInfo] = useState(null);
+
+  function distance(touches) {
+    return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+  }
+
+  function changeImage(nextIndex) {
+    setScale(1);
+    setIndex((nextIndex + images.length) % images.length);
+  }
+
+  function handleTouchStart(event) {
+    if (event.touches.length === 2) {
+      setTouchInfo({ mode: "pinch", distance: distance(event.touches), scale });
+      return;
+    }
+    setTouchInfo({ mode: "swipe", x: event.touches[0].clientX });
+  }
+
+  function handleTouchMove(event) {
+    if (touchInfo?.mode !== "pinch" || event.touches.length !== 2) return;
+    event.preventDefault();
+    const nextScale = Math.min(3, Math.max(1, touchInfo.scale * (distance(event.touches) / touchInfo.distance)));
+    setScale(nextScale);
+  }
+
+  function handleTouchEnd(event) {
+    if (touchInfo?.mode === "swipe" && event.changedTouches.length) {
+      const delta = event.changedTouches[0].clientX - touchInfo.x;
+      if (Math.abs(delta) > 46 && scale === 1) changeImage(index + (delta < 0 ? 1 : -1));
+    }
+    setTouchInfo(null);
+  }
+
+  return <div className="image-preview" onClick={(event) => { event.stopPropagation(); setIndex(null); }} onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}><button className="close-btn preview-close" onClick={() => setIndex(null)}><X size={20} /></button><button className="preview-arrow left" onClick={(event) => { event.stopPropagation(); changeImage(index - 1); }}><ChevronLeft size={22} /></button><img src={images[index]?.src || categories[0].image} alt={title} style={{ transform: `scale(${scale})` }} onClick={(event) => event.stopPropagation()} /><button className="preview-arrow right" onClick={(event) => { event.stopPropagation(); changeImage(index + 1); }}><ChevronRight size={22} /></button><span>{index + 1}/{images.length} - {scale.toFixed(1)}x</span></div>;
 }
 
 let root = document.getElementById("root");
