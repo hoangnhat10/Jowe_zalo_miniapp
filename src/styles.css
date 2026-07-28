@@ -573,7 +573,7 @@ h1 {
 .product-detail-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 6px;
   margin-bottom: 7px;
 }
@@ -581,6 +581,8 @@ h1 {
 .product-meta-row span,
 .product-detail-head span,
 .product-detail-head strong {
+  flex: 0 1 auto;
+  max-width: 100%;
   min-width: 0;
   padding: 4px 7px;
   border-radius: 999px;
@@ -594,7 +596,12 @@ h1 {
 }
 
 .product-meta-row span:first-child {
-  flex: 1;
+  flex: 0 1 auto;
+  max-width: 72%;
+}
+
+.product-meta-row span:last-child {
+  flex: 0 0 auto;
 }
 
 .product-body h3 {

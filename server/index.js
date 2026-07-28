@@ -26,6 +26,8 @@ const zalo = {
   checkoutMethod: process.env.ZALO_CHECKOUT_METHOD || "BANK",
 };
 
+const adminToken = process.env.ADMIN_TOKEN || "";
+
 const vouchers = [
   { code: "JOWE5", title: "Ưu đãi khách mới", description: "Giảm 5% cho đơn hàng đầu tiên", type: "percent", value: 5, active: true },
   { code: "BESPOKE10", title: "Bespoke Privilege", description: "Giảm 10% cho đơn bespoke cần tư vấn", type: "percent", value: 10, active: true },
@@ -146,6 +148,21 @@ function createMac(params) {
   return crypto.createHmac("sha256", zalo.checkoutPrivateKey).update(dataMac).digest("hex");
 }
 
+function inviteCodeFrom(value = "Khach JOWE") {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
+  return `JOWE-${hash.toString(36).toUpperCase().padStart(8, "0").slice(-8)}`;
+}
+
+function requireAdmin(req, res) {
+  if (!adminToken) return true;
+  const header = req.get("authorization") || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : req.get("x-admin-token");
+  if (token === adminToken) return true;
+  res.status(401).json({ success: false, message: "Không có quyền admin" });
+  return false;
+}
+
 async function initDb() {
   if (!pool) return;
   await pool.query(`
@@ -185,6 +202,61 @@ async function initDb() {
       updated_at timestamptz not null default now()
     )
   `);
+  await pool.query(`
+    create table if not exists customer_profiles (
+      customer_id text primary key,
+      name text not null default 'Khách JOWE',
+      invite_code text not null unique,
+      referral_points integer not null default 0,
+      used_referral_code text,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    )
+  `);
+}
+
+function mapProfile(row) {
+  return {
+    customerId: row.customer_id,
+    name: row.name,
+    inviteCode: row.invite_code,
+    referralPoints: row.referral_points,
+    usedReferralCode: row.used_referral_code,
+  };
+}
+
+async function upsertProfile(customerId, name) {
+  const inviteCode = inviteCodeFrom(customerId || name);
+  if (!pool) return { customerId, name, inviteCode, referralPoints: 0, usedReferralCode: null };
+  const result = await pool.query(
+    `insert into customer_profiles (customer_id, name, invite_code)
+     values ($1, $2, $3)
+     on conflict (customer_id) do update set name = excluded.name, invite_code = excluded.invite_code, updated_at = now()
+     returning *`,
+    [customerId, name || "Khách JOWE", inviteCode],
+  );
+  return mapProfile(result.rows[0]);
+}
+
+async function applyReferral(customerId, name, referralCode) {
+  const code = String(referralCode || "").trim().toUpperCase();
+  if (!/^JOWE-[A-Z0-9]{6,8}$/.test(code)) return { success: false, message: "Mã mời chưa đúng định dạng." };
+  const profile = await upsertProfile(customerId, name);
+  if (profile.inviteCode === code) return { success: false, message: "Bạn không thể nhập mã mời của chính mình." };
+  if (profile.usedReferralCode) return { success: false, message: "Tài khoản này đã nhận điểm từ mã mời trước đó.", profile };
+  if (pool) {
+    const owner = await pool.query("select customer_id from customer_profiles where invite_code = $1", [code]);
+    if (!owner.rows[0]) return { success: false, message: "Mã mời chưa tồn tại trong hệ thống." };
+    const result = await pool.query(
+      `update customer_profiles
+       set referral_points = referral_points + 30, used_referral_code = $2, updated_at = now()
+       where customer_id = $1 and used_referral_code is null
+       returning *`,
+      [customerId, code],
+    );
+    return { success: true, message: "Đã cộng 30 điểm mã mời.", profile: mapProfile(result.rows[0]) };
+  }
+  return { success: true, message: "Đã cộng 30 điểm mã mời.", profile: { ...profile, referralPoints: 30, usedReferralCode: code } };
 }
 
 async function getCachedProducts() {
@@ -309,6 +381,27 @@ app.get("/api/vouchers", (_req, res) => {
   res.json({ success: true, vouchers });
 });
 
+app.post("/api/customer/profile", async (req, res) => {
+  const customerId = String(req.body.customerId || "").trim();
+  if (!customerId) return res.status(400).json({ success: false, message: "Thiếu customerId" });
+  try {
+    res.json({ success: true, profile: await upsertProfile(customerId, req.body.name) });
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Không lưu được hồ sơ khách hàng", detail: error.message });
+  }
+});
+
+app.post("/api/customer/referral", async (req, res) => {
+  const customerId = String(req.body.customerId || "").trim();
+  if (!customerId) return res.status(400).json({ success: false, message: "Thiếu customerId" });
+  try {
+    const result = await applyReferral(customerId, req.body.name, req.body.referralCode);
+    res.status(result.success ? 200 : 400).json(result);
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Không áp dụng được mã mời", detail: error.message });
+  }
+});
+
 app.get("/api/products", async (_req, res) => {
   try {
     const products = await fetchJoweProducts();
@@ -418,6 +511,7 @@ app.post("/api/payments/zalo-checkout/notify", async (req, res) => {
 });
 
 app.post("/api/admin/orders/:orderId/confirm-payment", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
   const existing = await findOrder(req.params.orderId);
   if (!existing) return res.status(404).json({ success: false, message: "Không tìm thấy đơn hàng" });
   if (existing.paymentStatus === "paid") return res.json({ success: true, order: existing });

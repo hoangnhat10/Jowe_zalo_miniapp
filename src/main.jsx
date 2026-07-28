@@ -90,7 +90,16 @@ function money(value) {
 function inviteCodeFrom(value = "Khach JOWE") {
   let hash = 0;
   for (let index = 0; index < value.length; index += 1) hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
-  return `JOWE-${hash.toString(36).toUpperCase().slice(0, 6).padEnd(6, "0")}`;
+  return `JOWE-${hash.toString(36).toUpperCase().padStart(8, "0").slice(-8)}`;
+}
+
+function getLocalCustomerId() {
+  const key = "jowe-customer-id";
+  const existing = localStorage.getItem(key);
+  if (existing) return existing;
+  const generated = `LOCAL-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  localStorage.setItem(key, generated);
+  return generated;
 }
 
 function statusText(order) {
@@ -124,7 +133,7 @@ function App() {
   const [payment, setPayment] = useState(null);
   const [message, setMessage] = useState("");
   const [customerName, setCustomerName] = useState("Khách JOWE");
-  const [customerId, setCustomerId] = useState("");
+  const [customerId, setCustomerId] = useState(() => getLocalCustomerId());
 
   useEffect(() => {
     let mounted = true;
@@ -418,19 +427,31 @@ function Summary({ subtotal, shippingFee, discount, total }) {
 }
 
 function OrdersScreen({ orders, loadOrders, payment, customerName, customerId }) {
-  const inviteCode = inviteCodeFrom(customerId || customerName);
-  const referralStorageKey = `jowe-referral-${inviteCode}`;
-  const [referralBonus, setReferralBonus] = useState(() => Number(localStorage.getItem(referralStorageKey) || 0));
+  const [profile, setProfile] = useState({ inviteCode: inviteCodeFrom(customerId || customerName), referralPoints: 0 });
   const [referralCode, setReferralCode] = useState("");
   const [referralMessage, setReferralMessage] = useState("");
-  const points = orders.reduce((sum, order) => sum + Math.floor((order.total || 0) / 100000), 0) + referralBonus;
+  const inviteCode = profile.inviteCode || inviteCodeFrom(customerId || customerName);
+  const points = orders.reduce((sum, order) => sum + Math.floor((order.total || 0) / 100000), 0) + Number(profile.referralPoints || 0);
   const [rewardMessage, setRewardMessage] = useState("");
   const [accountModal, setAccountModal] = useState(null);
   const [modalTouchStart, setModalTouchStart] = useState(null);
 
   useEffect(() => {
-    setReferralBonus(Number(localStorage.getItem(referralStorageKey) || 0));
-  }, [referralStorageKey]);
+    let mounted = true;
+    fetch(`${API_BASE}/customer/profile`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ customerId, name: customerName }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (mounted && data.success) setProfile(data.profile);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [customerId, customerName]);
 
   function redeemVoucher(reward) {
     if (points < reward.points) {
@@ -450,22 +471,21 @@ function OrdersScreen({ orders, loadOrders, payment, customerName, customerId })
 
   function applyReferralCode() {
     const code = referralCode.trim().toUpperCase();
-    if (!/^JOWE-[A-Z0-9]{6}$/.test(code)) {
-      setReferralMessage("Mã mời chưa đúng định dạng. Ví dụ: JOWE-ABC123.");
+    if (!/^JOWE-[A-Z0-9]{6,8}$/.test(code)) {
+      setReferralMessage("Mã mời chưa đúng định dạng. Ví dụ: JOWE-ABC12345.");
       return;
     }
-    if (code === inviteCode) {
-      setReferralMessage("Bạn không thể nhập mã mời của chính mình.");
-      return;
-    }
-    if (referralBonus > 0) {
-      setReferralMessage("Tài khoản này đã nhận điểm từ mã mời trước đó.");
-      return;
-    }
-
-    localStorage.setItem(referralStorageKey, "30");
-    setReferralBonus(30);
-    setReferralMessage("Đã cộng 30 điểm mã mời vào tài khoản của bạn.");
+    fetch(`${API_BASE}/customer/referral`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ customerId, name: customerName, referralCode: code }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        setReferralMessage(data.message || "Đã xử lý mã mời.");
+        if (data.profile) setProfile(data.profile);
+      })
+      .catch(() => setReferralMessage("Chưa kết nối được hệ thống mã mời. Vui lòng thử lại."));
   }
 
   return (
@@ -499,7 +519,7 @@ function InvitePanel({ inviteCode, referralCode, setReferralCode, referralMessag
     }
   }
 
-  return <section className="invite-panel"><div className="section-heading compact"><span>Giới thiệu bạn bè</span><h2>Mã mời JOWE</h2></div><div className="invite-code"><span>Mã của bạn</span><strong>{inviteCode}</strong></div><p>Gửi mã này cho bạn bè khi đặt hàng. Mỗi tài khoản chỉ được nhập một mã mời và nhận 30 điểm một lần.</p><button className="primary-btn full" onClick={copyCode}>{copied ? "Đã sao chép mã" : "Sao chép mã của tôi"}</button><div className="referral-form"><label>Nhập mã mời của bạn bè</label><div><input value={referralCode} onChange={(event) => setReferralCode(event.target.value.toUpperCase())} placeholder="JOWE-ABC123" /><button onClick={applyReferralCode}>Nhận điểm</button></div>{referralMessage && <span>{referralMessage}</span>}</div></section>;
+  return <section className="invite-panel"><div className="section-heading compact"><span>Giới thiệu bạn bè</span><h2>Mã mời JOWE</h2></div><div className="invite-code"><span>Mã của bạn</span><strong>{inviteCode}</strong></div><p>Gửi mã này cho bạn bè khi đặt hàng. Mỗi tài khoản chỉ được nhập một mã mời và nhận 30 điểm một lần.</p><button className="primary-btn full" onClick={copyCode}>{copied ? "Đã sao chép mã" : "Sao chép mã của tôi"}</button><div className="referral-form"><label>Nhập mã mời của bạn bè</label><div><input value={referralCode} onChange={(event) => setReferralCode(event.target.value.toUpperCase())} placeholder="JOWE-ABC12345" /><button onClick={applyReferralCode}>Nhận điểm</button></div>{referralMessage && <span>{referralMessage}</span>}</div></section>;
 }
 
 function ContactPanel() {

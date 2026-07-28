@@ -43,4 +43,5 @@ ZALO_CHECKOUT_ENABLED=true
 ZALO_CHECKOUT_METHOD=BANK
 ZALO_CHECKOUT_PRIVATE_KEY=<private-key-tren-zalo-dashboard>
 DATABASE_URL=<neon-postgres-connection-string>
+ADMIN_TOKEN=<token-bao-mat-api-admin>
 ```
